@@ -1,0 +1,144 @@
+name: Fork release
+# This fork's own builds, for the handhelds whose settings.conf says update_repo = KClough/BananaLinux (Settings >
+# System > Updates then finds them). Run by hand on main: VERSION names the release, and one that is already out is
+# refused, so a new one starts with a new VERSION. It is run on main, not by a tag, because a tag's run can't read the
+# caches of another tag's: every release would build from nothing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+env:
+  BOARD: rgds-plus
+
+jobs:
+  image:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      BR2_DL_DIR: ${{ github.workspace }}/dl
+    steps:
+      - uses: actions/checkout@v4
+      - name: This version isn't out yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(cat VERSION)
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$V" >/dev/null 2>&1; then
+            echo "v$V is released already: raise VERSION first"; exit 1
+          fi
+      - name: Free disk space (the toolchain, the kernel, Mesa and RetroArch)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      - name: Packages
+        run: sudo apt-get update && sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev unzip rsync cpio file wget python3-dev swig libgnutls28-dev
+      - name: Restore downloads
+        uses: actions/cache/restore@v4
+        with:
+          path: dl
+          key: dl-${{ hashFiles('buildroot/configs/*', 'buildroot/package/**') }}
+          restore-keys: dl-
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.buildroot-ccache
+          key: ccache-rgds-plus-${{ github.run_id }}
+          restore-keys: |
+            ccache-rgds-plus-
+            ccache-
+      - name: Build
+        run: make "$BOARD"
+      - name: 7-Zip (reads the SquashFS of the image and the update package)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://www.7-zip.org/a/7z2603-linux-x64.tar.xz
+          echo "dc99eff5008f1ab79bd7084c68513701547a808a89502bf4133683535ab3c695  7z2603-linux-x64.tar.xz" | sha256sum -c -
+          tar -xJf 7z2603-linux-x64.tar.xz 7zz && sudo install -m 755 7zz /usr/local/bin/7zz
+      - name: Executable bits in the image and the update package
+        run: sh tools/check-artifact-exec.sh "output/$BOARD/images"
+      - name: Save downloads
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: dl
+          key: dl-${{ hashFiles('buildroot/configs/*', 'buildroot/package/**') }}-rgds-plus-${{ github.run_id }}
+      - name: Save compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.buildroot-ccache
+          key: ccache-rgds-plus-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: banana-rgds-plus
+          if-no-files-found: error
+          path: |
+            output/rgds-plus/images/banana-rgds-plus.img.gz
+            output/rgds-plus/images/banana-rgds-plus-*.update.tar
+
+  boot:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: banana-rgds-plus
+          path: image
+      - name: Packages
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-arm qemu-utils mtools exfatprogs exfat-fuse
+      - name: Boot the image in QEMU
+        run: sh tools/qemu-boot.sh image/banana-rgds-plus.img.gz qemu-out
+      - name: Serial log on failure
+        if: failure()
+        run: tail -n 80 qemu-out/serial.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qemu-boot-rgds-plus
+          path: |
+            qemu-out/*.png
+            qemu-out/*.log
+
+  publish:
+    needs: boot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: CI's checks passed on this commit (its run is the push's)
+        run: |
+          id=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          [ -n "$id" ] || { echo "CI never ran on $GITHUB_SHA"; exit 1; }
+          for i in $(seq 60); do
+            r=$(gh run view "$id" --json status,conclusion --jq '.status + " " + .conclusion')
+            case $r in "completed success") echo "CI run $id passed"; exit 0 ;; completed*) echo "CI run $id: $r"; exit 1 ;; esac
+            sleep 60
+          done
+          echo "CI run $id is still going after an hour"; exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: banana-rgds-plus
+          path: image
+      # what the updater looks for: banana-<board>-<version>.update.tar and SHA256SUMS-<board>.txt
+      - name: Release
+        run: |
+          V=$(cat VERSION); cd image
+          P=banana-$BOARD-$V.update.tar; [ -f "$P" ] || { ls; echo "no $P"; exit 1; }
+          sha256sum "$P" "banana-$BOARD.img.gz" > "SHA256SUMS-$BOARD.txt"; cat "SHA256SUMS-$BOARD.txt"
+          gh release create "v$V" --target "$GITHUB_SHA" --prerelease --title "$V (KClough's test build, RG DS Plus)" \
+            --notes-file ../docs/fork-release.md "$P" "banana-$BOARD.img.gz" "SHA256SUMS-$BOARD.txt"
