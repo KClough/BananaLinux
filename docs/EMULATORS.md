@@ -218,6 +218,9 @@ five, **Companion**: banana-ui switches the second screen between its menu and t
 The left stick works as the d-pad in every system but N64 (RetroArch's `input_player1_analog_dpad_mode = "1"`, for the
 run only); a PlayStation game with the core's DualShock pad keeps its analog stick.
 
+The game panel's **Ask** tile (and the back button beside F) asks a language model about the game, with a picture of its
+screen, when `banana/hints.conf` has a key: [ASK.md](ASK.md).
+
 ## BananaDS
 
 BananaDS (melonDS's core with SuperDrastic's display path, governor and sound; `bananads/` in

@@ -112,6 +112,51 @@ make -s -C "$HERE" tests/settings-test >/dev/null && "$HERE/tests/settings-test"
 make -s -C "$HERE" tests/playtime-test >/dev/null && "$HERE/tests/playtime-test" 2> "$OUT/playtime-test.log" || { echo "FAIL apps in play time: $(grep FAIL "$OUT/playtime-test.log" | head -3)"; fail=1; }
 # a game's play time without the time the lid was shut or the handheld asleep (#338: hours on the charger counted)
 make -s -C "$HERE" tests/away-test >/dev/null && "$HERE/tests/away-test" 2> "$OUT/away-test.log" || { echo "FAIL play time while away: $(grep FAIL "$OUT/away-test.log" | head -3)"; fail=1; }
+# Ask on the game panel: its requests and answers, a conversation against a stand-in server (hint.h)
+make -s -C "$HERE" tests/hint-test >/dev/null && "$HERE/tests/hint-test" "$OUT" 2> "$OUT/hint-test.log" || { echo "FAIL Ask's requests and answers: $(grep FAIL "$OUT/hint-test.log" | head -3)"; fail=1; }
+# banana-ask (BananaDS's menu asks through it): "off" without hints.conf; with one, a question with the game's screen
+# against the stand-in server, a follow-up that carries the conversation kept in its folder, and --new starting over
+if make -s -C "$HERE" banana-ask >/dev/null; then
+    BA=$OUT/banana-ask; rm -rf "$BA"; mkdir -p "$BA/req" "$BA/conv"
+    BANANA_HINTS="$BA/none.conf" "$HERE/banana-ask" check > "$BA/check-none.txt" && { echo "FAIL banana-ask: check said yes without hints.conf"; fail=1; }
+    grep -q '^off not set up' "$BA/check-none.txt" || { echo "FAIL banana-ask: check without hints.conf: $(cat "$BA/check-none.txt")"; fail=1; }
+    python3 -I "$HERE/tests/ask-server.py" "$BA/port" "$BA/req" & BAPID=$!
+    for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$BA/port" ] && break; sleep 0.2; done
+    printf 'key = test-key\nurl = http://127.0.0.1:%s\n' "$(cat "$BA/port")" > "$BA/hints.conf"
+    export BANANA_HINTS="$BA/hints.conf"
+    "$HERE/banana-ask" check > "$BA/check.txt" && grep -q '^ok anthropic claude-opus-5-5 screenshot=on' "$BA/check.txt" ||
+        { echo "FAIL banana-ask: check with hints.conf: $(cat "$BA/check.txt")"; fail=1; }
+    "$HERE/banana-ask" ask --dir "$BA/conv" --new --png "$HERE/assets/overrides/logo@1x.png" --game "Test Quest" --system "Nintendo DS" \
+        --rom /roms/nds/test.nds "Where should I go next?" > "$BA/a1.txt" 2> "$BA/a1.log" || { echo "FAIL banana-ask: the first question exited $?"; fail=1; }
+    grep -q '^Head north out of the village' "$BA/a1.txt" || { echo "FAIL banana-ask: the first answer: $(head -c 200 "$BA/a1.txt")"; fail=1; }
+    "$HERE/banana-ask" ask --dir "$BA/conv" --game "Test Quest" "And then?" > "$BA/a2.txt" 2> "$BA/a2.log" || { echo "FAIL banana-ask: the follow-up exited $?"; fail=1; }
+    grep -q '^Talk to the old man' "$BA/a2.txt" || { echo "FAIL banana-ask: the follow-up's answer: $(head -c 200 "$BA/a2.txt")"; fail=1; }
+    "$HERE/banana-ask" ask --dir "$BA/conv" --new "Start over" > /dev/null 2>&1
+    unset BANANA_HINTS
+    kill $BAPID 2>/dev/null; wait $BAPID 2>/dev/null || true
+    python3 -I - "$BA/req" <<'PYEOF' || fail=1
+import json, sys
+d = sys.argv[1]
+def fail(m):
+    print("FAIL banana-ask's requests: " + m)
+    sys.exit(1)
+try:
+    r = [json.load(open("%s/request-%d.json" % (d, i))) for i in range(3)]
+except OSError as e:
+    fail("three requests weren't made: %s" % e)
+first = r[0]["messages"][0]["content"]
+if not (isinstance(first, list) and first[0]["type"] == "image"):
+    fail("the first question has no screenshot")
+if "Game: Test Quest\nSystem: Nintendo DS\nFile: test.nds" not in first[1]["text"]:
+    fail("the first question doesn't name the game: " + first[1]["text"][:120])
+if [m["role"] for m in r[1]["messages"]] != ["user", "assistant", "user"]:
+    fail("the follow-up doesn't carry the conversation: %s" % [m["role"] for m in r[1]["messages"]])
+if len(r[2]["messages"]) != 1:
+    fail("--new didn't start a new conversation: %d messages" % len(r[2]["messages"]))
+PYEOF
+else
+    echo "FAIL banana-ask didn't build"; fail=1
+fi
 make -s -C "$HERE" tests/lang-test >/dev/null && "$HERE/tests/lang-test" "$HERE/assets/lang" 2> "$OUT/lang-test.log" || { echo "FAIL the menu's languages: $(grep FAIL "$OUT/lang-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/sd2-race-test >/dev/null && "$HERE/tests/sd2-race-test" "$OUT" 2> "$OUT/sd2-race-test.log" || { echo "FAIL the second card boot race: $(grep FAIL "$OUT/sd2-race-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/pico8-art-test >/dev/null && "$HERE/tests/pico8-art-test" "$OUT" 2> "$OUT/pico8-art-test.log" || { echo "FAIL PICO-8 cart artwork: $(grep FAIL "$OUT/pico8-art-test.log" | head -3)"; fail=1; }
@@ -843,6 +888,86 @@ EOF
     done
     grep -q "gtouch 576 360: action 0 keys 1" "$KK" || { echo "FAIL $size: the Keys tile didn't open the keyboard"; fail=1; }
     grep -q "gtouch 590 350: action 0 keys 0" "$KK" || { echo "FAIL $size: Done didn't close the keyboard"; fail=1; }
+    # Ask (hint.h): no tile without banana/hints.conf; with one, its start page, a question asked with the game's screen
+    # (the emulator's SCREENSHOT played by askshot), the answer from a stand-in server, a question typed as a reply that
+    # carries the conversation, More (a move list: its rows), Pin, Done back to the tiles, the back button, the game's
+    # pinned answers, one read again from the card and unpinned
+    AL=$OUT/$size-ask.log
+    "$HERE/banana-ui" --headless "$OUT/$size-" --size $size --assets "$HERE/assets/rnds" --systems "$HERE/../system/rootfs/etc/banana/systems.conf" \
+        --roms "$FX/roms" --data "$FX/data" --script "home 0; gamepanel 1 /nonexistent.gba; gtouch 474 360" 2> "$AL.none" ||
+        { echo "FAIL $size: banana-ui (no Ask) exited $?"; fail=1; }
+    grep -q "game panel: Ask not set up" "$AL.none" && ! grep -q "gtouch 474 360: .* ask " "$AL.none" ||
+        { echo "FAIL $size: with no hints.conf there was an Ask tile: $(grep -m1 'gtouch 474' "$AL.none")"; fail=1; }
+    AD=$OUT/fixture-ask; AR=$OUT/$size-ask-requests
+    rm -rf "$AD" "$AR"; cp -r "$FX/data" "$AD"; mkdir -p "$AR" "$AD/shots"
+    python3 -I "$HERE/tests/ask-server.py" "$AR/port" "$AR" & ASKPID=$!
+    for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$AR/port" ] && break; sleep 0.2; done
+    printf 'key = test-key\nurl = http://127.0.0.1:%s\n' "$(cat "$AR/port")" > "$AD/hints.conf"
+    # (the panel here is a Game Boy Advance game's, whose back button is the companion's unless its job is another)
+    echo 'ra_btn_back.gba = none' >> "$AD/settings.conf"
+    BANANA_ASK_SHOTS="$AD/shots" "$HERE/banana-ui" --headless "$OUT/$size-" --size $size --assets "$HERE/assets/rnds" \
+        --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$FX/roms" --data "$AD" \
+        --script "home 0; gamepanel 1 /nonexistent.gba; gshot ask-tiles; gtouch 474 360; gshot ask-start; gtouch 160 110; gshot ask-shot; \
+            askshot $HERE/assets/overrides/logo@1x.png; askwait; gshot ask-answer; gtouch 320 440; gtouch 350 216; gtouch 494 350; askwait; \
+            gshot ask-reply; gtouch 233 440; askwait; gshot ask-moves; gdrag 320 380 320 120; gshot ask-dragged; \
+            gdrag 320 120 320 380; gdrag 320 200 324 205; gtouch 407 440; gshot ask-pinned; gtouch 576 440; \
+            gbutton back; gshot ask-start-pins; gtouch 524 318; gshot ask-pins; gtouch 318 108; gshot ask-pin; gtouch 320 440; \
+            gbutton back; gtouch 576 360" 2> "$AL" || { echo "FAIL $size: banana-ui (Ask) exited $?"; fail=1; }
+    # (a PSP game's panel, #291: PPSSPP has no SCREENSHOT, so the question goes at once without the picture, not after
+    # the 5 s wait for one)
+    BANANA_TEST_PSP=1 BANANA_ASK_SHOTS="$AD/shots" "$HERE/banana-ui" --headless "$OUT/$size-" --size $size --assets "$HERE/assets/rnds" \
+        --systems "$HERE/../system/rootfs/etc/banana/systems.conf" --roms "$FX/roms" --data "$AD" \
+        --script "home 0; gamepanel 1 /nonexistent.gba; gtouch 474 360; gtouch 160 110; askwait" 2> "$AL.psp" ||
+        { echo "FAIL $size: banana-ui (Ask, PSP) exited $?"; fail=1; }
+    grep -q 'ask: ".*" to .* (no screenshot)' "$AL.psp" && ! grep -q "ask: the game's screen asked for" "$AL.psp" ||
+        { echo "FAIL $size: Ask on a PSP game waited for a screenshot PPSSPP can't take: $(grep -m1 '^ask:' "$AL.psp")"; fail=1; }
+    kill $ASKPID 2>/dev/null; wait $ASKPID 2>/dev/null || true   # (its status is the TERM: set -e would end the suite)
+    for s in ask-tiles ask-start ask-shot ask-answer ask-reply ask-moves ask-dragged ask-pinned ask-start-pins ask-pins ask-pin; do
+        [ -s "$OUT/$size-$s-bot.png" ] || { echo "FAIL $size: no $s picture"; fail=1; }
+    done
+    acheck() { grep -q "$1" "$AL" || { echo "FAIL $size: Ask: $2: $(grep -m1 "${3:-gtouch}" "$AL")"; fail=1; }; }
+    acheck "gtouch 474 360: .* ask start" "the Ask tile (between Fast and Quit) didn't open its start page"
+    acheck "gtouch 160 110: action 7 .* ask asking" "a question asked for no screenshot (G_SHOT, 7)"
+    acheck "askshot: view asking, the picture taken" "the screenshot wasn't taken off the card" askshot
+    acheck "askwait: view answer" "no answer" askwait
+    acheck "gtouch 350 216: .* ask typing" "Reply's keyboard didn't open"
+    acheck "gtouch 233 440: .* ask asking" "More didn't ask"
+    acheck "gdrag 320 380 320 120: action 0 .* ask answer top [1-9]" "a drag up on the answer didn't scroll it" "gdrag 320 380"
+    acheck "gdrag 320 120 320 380: action 0 .* ask answer top 0" "a drag down didn't bring it back to the top" "gdrag 320 120"
+    acheck "gdrag 320 200 324 205: action 0 .* ask answer top 0" "a few pixels' wobble scrolled the answer" "gdrag 320 200"
+    acheck 'ask: pinned "Where do I go next? (more)" (1 for this game)' "Pin didn't keep the answer, named after the conversation" "ask: pinned"
+    acheck "gtouch 576 440: action 0 keys 0 view *$" "Done didn't bring the tiles back" "gtouch 576 440"
+    acheck "gtouch 524 318: .* ask pins" "the start page's Pinned didn't list the pins" "gtouch 524 318"
+    acheck "gtouch 318 108: .* ask pin *$" "a pin in the list didn't open" "gtouch 318 108"
+    acheck 'ask: unpinned "Where do I go next? (more)"' "Unpin didn't take it away" "unpinned"
+    acheck "gtouch 320 440: .* ask start" "the last pin unpinned: not back on the start page" "gtouch 320 440"
+    ls "$AD/ask/Game Boy Advance/nonexistent/"*.txt >/dev/null 2>&1 && { echo "FAIL $size: Ask: the unpinned answer's file is still there"; fail=1; }
+    acheck "gbutton back: switched view .*ask start" "the back button didn't open Ask" "gbutton back"
+    acheck "gbutton back: switched view *$" "the back button didn't close Ask" "gbutton back"
+    acheck "gtouch 576 360: action 5 " "Quit isn't the last tile beside Ask (action 5, G_QUIT)" "gtouch 576 360"
+    [ "$(grep -c 'askwait: view answer' "$AL")" = 3 ] || { echo "FAIL $size: Ask: the reply or More wasn't answered"; fail=1; }
+    python3 -I - "$AR" <<'PYEOF' || fail=1
+import json, sys, os
+d = sys.argv[1]
+def fail(m):
+    print("FAIL Ask's requests: " + m)
+    sys.exit(1)
+if not os.path.exists(d + "/request-1.json"):
+    fail("two requests weren't made")
+a = json.load(open(d + "/request-0.json"))
+b = json.load(open(d + "/request-1.json"))
+first = a["messages"][0]["content"]
+if not (isinstance(first, list) and first[0]["type"] == "image" and first[0]["source"]["media_type"] == "image/png"):
+    fail("the first question has no screenshot")
+if "Game: Pokemon Test" not in first[1]["text"] or "Where should I go next?" not in first[1]["text"]:
+    fail("the first question doesn't name the game and ask: " + first[1]["text"][:120])
+if [m["role"] for m in b["messages"]] != ["user", "assistant", "user"]:
+    fail("the reply doesn't carry the conversation: %s" % [m["role"] for m in b["messages"]])
+if b["messages"][1]["content"][0]["text"].find("Head **north**") != 0:
+    fail("the first answer didn't go back as it came")
+if "x-api-key: test-key" not in open(d + "/headers-0.txt").read().lower().replace("X-Api-Key", "x-api-key"):
+    fail("the key wasn't sent")
+PYEOF
     # a PSP game's panel (#291: PPSSPP, run-psp): its own panel (R2 fast-forwards, no States view: BANANA_TEST_PSP)
     # that still takes its tiles' taps, and it is not the plain panel's picture
     PL=$OUT/$size-psp.log; PN=$OUT/$size-plain.log

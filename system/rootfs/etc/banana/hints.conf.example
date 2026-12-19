@@ -1,0 +1,25 @@
+# Ask: questions about the game you're playing, on the game panel (the other screen while a game plays there:
+# "where do I go next?", "how do I beat this boss?"), answered by a language model with your own account.
+# BananaOS comes with no account and sends nothing anywhere until this file is set up: copy it as hints.conf next
+# to it (banana/hints.conf), put your key in, and the game panel has an Ask tile from the next game on.
+# (This file comes with BananaOS and every update replaces it: your own goes in hints.conf.)
+
+# anthropic (Claude: console.anthropic.com > API keys; the key starts with sk-ant-), or openai for any server that
+# speaks OpenAI's chat API: OpenAI, OpenRouter, or Ollama / llama.cpp on a computer at home (no key needed there)
+provider = anthropic
+key =
+
+# the model; with no line, claude-opus-5-5 for anthropic. A cheaper and quicker one: claude-haiku-5-5.
+# For openai, the server's name for it (gpt-..., or a model Ollama has, one that reads pictures for the screenshot).
+#model = claude-opus-5-5
+
+# the server, when it isn't the provider's own: Ollama on a computer at home is http://<its address>:11434/v1
+#url =
+
+# screenshot = on: the game's screen goes with every question (the start page has a switch for it too)
+screenshot = on
+# search = on (anthropic): the model may look the game up on the web before it answers, for the games it doesn't
+# know well. It costs a little more and takes longer.
+search = on
+# effort (anthropic): low keeps answers quick; medium or high think longer
+effort = low

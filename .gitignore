@@ -4,6 +4,7 @@
 /ui/banana-bshare
 /ui/banana-fetch
 /ui/banana-scrape
+/ui/banana-ask
 /ui/banana-sync
 /ui/banana-leaseshim.so
 /ui/tests/servers/share/
@@ -19,6 +20,7 @@
 /ui/tests/settings-test
 /ui/tests/playtime-test
 /ui/tests/away-test
+/ui/tests/hint-test
 /ui/tests/wav-test
 /ui/tests/gba-hidden-items
 /ui/tests/nds-pages-test

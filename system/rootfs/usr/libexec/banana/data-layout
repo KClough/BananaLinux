@@ -25,6 +25,8 @@ cmp -s /etc/banana/systems.conf $D/banana/systems.conf.default 2>/dev/null || cp
 # Banana's own READMEs, kept up to date with the system (each says so in its first line: a copy from an older version
 # told of settings that had moved)
 cmp -s /etc/banana/README.txt $D/banana/README.txt 2>/dev/null || cp /etc/banana/README.txt $D/banana/README.txt
+# Ask's settings, to copy as banana/hints.conf with a key of your own (the game panel's Ask tile: none without)
+cmp -s /etc/banana/hints.conf.example $D/banana/hints.conf.example 2>/dev/null || cp /etc/banana/hints.conf.example $D/banana/hints.conf.example
 # DS shaders of your own (Settings > Nintendo DS > SuperDrastic or BananaDS > Shader lists them), with how to make one
 mkdir -p $D/banana/shaders; cmp -s /etc/banana/shaders-README.txt $D/banana/shaders/README.txt 2>/dev/null || cp /etc/banana/shaders-README.txt $D/banana/shaders/README.txt 2>/dev/null
 exit 0

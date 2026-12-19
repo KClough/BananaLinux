@@ -26,6 +26,11 @@ Its servers are kept in banana/nas.conf (a remembered password sealed for this h
 computer, can't open it), its downloads in banana/downloads, its log in banana/logs/downloads.log. Download
 options there: banana/settings.conf's files_* lines.
 
+Ask (the game panel, the other screen while a game plays there): questions about the game, as "where do I go
+next?" or "how do I beat this boss?", answered by a language model with your own account (Claude, or any server that
+speaks OpenAI's chat API, Ollama at home included), with a picture of the game's screen. Off until you copy
+banana/hints.conf.example as banana/hints.conf and put your key in: then the panel has an Ask tile.
+
 File sharing: Settings > Network > File sharing puts this card on the network (\\<address>\banana in Windows,
 smb://<address>/banana on a Mac), so games can be copied in over Wi-Fi. It asks for a name and a password:
 name banana, password linux, until you change them in Settings > Network > File sharing > Sharing name and password (Sharing

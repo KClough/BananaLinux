@@ -97,9 +97,13 @@ namespace banana
 			"#....#...##.", "#....#...#..", "#....#......", "#....#......", "######......", "............" };
 		const char* const IC_KEY[12] = { "............", "...######...", "..#......#..", ".##########.", ".#........#.",
 			".#.#....#.#.", ".#........#.", ".##########.", "............", "............", "............", "............" };
+		const char* const IC_ASK[12] = { ".##########.", "#..........#", "#...####...#", "#..##..##..#", "#......##..#", "#.....##...#",
+			"#....##....#", "#..........#", "#....##....#", ".##.#######.", "...##.......", "...#........" };
 		struct GTile { const char* label; const char* keys; const char* const* icon; };
-		const GTile GTILES[6] = { { "Save", "F + R", IC_SAVE }, { "Load", "F + L", IC_LOAD }, { "Menu", "F + X", IC_LIST },
-			{ "Fast", "F + R2", IC_FFWD }, { "Quit", "F + START", IC_EXIT }, { "Keys", "Tap", IC_KEY } };
+		const GTile GTILES[7] = { { "Save", "F + R", IC_SAVE }, { "Load", "F + L", IC_LOAD }, { "Menu", "F + X", IC_LIST },
+			{ "Fast", "F + R2", IC_FFWD }, { "Quit", "F + START", IC_EXIT }, { "Keys", "Tap", IC_KEY }, { "Ask", "Back", IC_ASK } };
+		// the tiles' row: their step and width for 5, 6 or 7 tiles (604 px between the panel's margins)
+		void tileRow(int n, float& step, float& w) { step = n >= 7 ? 87 : n == 6 ? 102 : 122; w = n >= 7 ? 81 : n == 6 ? 96 : 114; }
 
 		// ---- the panel's keyboard (gameKeysFrame, gameTouch): a computer's keys with a finger -------------------
 		// 640x480 design coordinates (X() scales them): 10 columns, 4 rows, then a bar of pages and the keys a game
@@ -366,6 +370,18 @@ namespace banana
 		if (light && getConfValue(data + "/settings.conf", "retroarch_panel_theme", "theme") == "dark") { setVariant("dark"); gPanelDark = true; }
 		gFlash = gDown = -1; gSeen = -1; awardsSeen = 0; wake = false;
 		gKeysOpen = false; gKeyPage = 0; gKeyShift = 0; gKeyTyped.clear();
+		// Ask: banana/hints.conf read once a game (a key put on the card shows the tile from the next game on)
+		gAskCfg = hint::readConfig(data + "/hints.conf");
+		gAskConv.reset(title, system, gRomPath);
+		gAsk = 0; gAskShot = gAskCfg.shot; gAskFollow = false; gAskText.clear(); gAskKeyPage = gAskShift = gAskTop = 0; gAskDragY = -1; gAskDragging = false;
+		gAskSeen = gAskTick = gAskDown = -1; gAskPending.clear(); gAskShotWait = false; gAskShotBefore.clear();
+		if (gAskShotDir.empty()) { const char* d = getenv("BANANA_ASK_SHOTS"); gAskShotDir = d && *d ? d : "/data/screenshots"; }
+		// (this game's pinned answers: on the card, read with no Wi-Fi)
+		gAskPinDir = hint::pinDir(data, system, gRomPath);
+		gAskPins = hint::loadPins(gAskPinDir);
+		gAskPin = -1; gAskPinPage = 0; gAskPinnedGen = -1; gAskTopic.clear();
+		fprintf(stderr, "game panel: Ask %s, %zu pinned\n", gAskCfg.usable() ? (gAskCfg.provider + ", " + gAskCfg.model).c_str() : gAskCfg.why.c_str(),
+			gAskPins.size());
 		gcView = gcLast = gcomp::P_STATUS; gcScreen = 0; gcScreens = 1; gcList = gcRow = -1; gcBattle = false; gcHits.clear();
 		if (gameComp) gameComp->want(gcView);
 		// the buttons that switch between the menu and the companion: a job of Companion (Settings > Other systems >
@@ -615,6 +631,8 @@ namespace banana
 		gStateRoot.clear();
 		gStateName.clear();
 		gBadges.clear();
+		gAsk = 0; gAskPending.clear(); gAskShotWait = false;
+		gAskConv.reset("", "", "");	// (an answer still on its way goes nowhere)
 		gbaRelease();
 		if (gPanelDark) { gPanelDark = false; setVariant(getConfValue(data + "/settings.conf", "theme", "dark")); }
 	}
@@ -678,7 +696,16 @@ namespace banana
 
 	bool Settings::gameButton(int code, double nowMs)
 	{
-		if (!compOn() || gKeysOpen) return false;
+		// the back button beside F (no RetroPad button: the game never has it) opens Ask and closes it again, unless it
+		// is the Game Boy Advance companion's button
+		if (code == BTN_Z && askTile() && !gKeysOpen && std::find(gCompKeys.begin(), gCompKeys.end(), code) == gCompKeys.end())
+		{
+			gAsk = gAsk ? 0 : 1;
+			gAskDown = -1;
+			fprintf(stderr, "game panel: Ask %s (back button)\n", gAsk ? "open" : "closed");
+			return true;
+		}
+		if (!compOn() || gKeysOpen || gAsk) return false;
 		now = nowMs;	// (a press can come long after the last update: the pages' notices and animations from now)
 		const bool onComp = gbaPanel.active() ? gbaPanel.pagesShown() : gcView != GC_GAME;
 		if (code == BTN_MODE) { if (!onComp) return false; compMenu(); return true; }	// (F: the menu, where its combos are)
@@ -701,7 +728,11 @@ namespace banana
 		if (gIconTex) be->draw(gIconTex, std::round(X(638)) - gIconTex->w, std::round(X(2)), (float)gIconTex->w, (float)gIconTex->h, Color(1, 1, 1, 1));
 	}
 
-	void Settings::gameTouchMove(float x, float y) { gbaPanel.touchMove((int)x, (int)y, now); }
+	void Settings::gameTouchMove(float x, float y)
+	{
+		if (gAsk == 3 || gAsk == 4) { askDrag(y / s); return; }
+		gbaPanel.touchMove((int)x, (int)y, now);
+	}
 
 	bool Settings::gameUpdate(double t)
 	{
@@ -743,6 +774,7 @@ namespace banana
 			}
 		}
 		if (gFlash >= 0 && t >= gFlashUntil && gDown < 0) { gFlash = -1; changed = true; }
+		if (askUpdate(t)) changed = true;
 		return changed;
 	}
 
@@ -761,6 +793,7 @@ namespace banana
 	{
 		float lx = x / s, ly = y / s;
 		int hit = -1;
+		if (gAsk) return gameAskTouch(lx, ly, down);	// (Ask's pages: all of the panel while open)
 		// the on-screen keyboard (the Keys tile): a key types on the press, the bar's pages and Done on the release
 		if (gKeysOpen)
 		{
@@ -846,12 +879,14 @@ namespace banana
 				return G_LOADSLOT;
 			}
 		}
-		const int ntiles = vkbd && gTouch ? 6 : 5;
-		const float tstep = ntiles == 6 ? 102 : 122, tw = ntiles == 6 ? 96 : 114;
+		int tiles[7];
+		const int ntiles = gameTiles(tiles);
+		float tstep, tw;
+		tileRow(ntiles, tstep, tw);
 		for (int i = 0; i < ntiles; i++)
 		{
 			float tx = 18 + i * tstep;
-			if (lx >= tx && lx < tx + tw && ly >= 300 && ly < 420) hit = i;
+			if (lx >= tx && lx < tx + tw && ly >= 300 && ly < 420) hit = tiles[i];
 		}
 		// the game companion's pages: the tab bar, a page's screens (the pager), a list's row opened or closed (the menu
 		// has the tiles alone, below)
@@ -885,7 +920,14 @@ namespace banana
 		gDown = -1;
 		gFlashUntil = now + 220;
 		if (hit < 0 || hit != was) { gFlash = -1; return G_NONE; }
-		static const GameAction acts[6] = { G_SAVE, G_LOAD, G_MENU, G_FFWD, G_QUIT, G_NONE };
+		static const GameAction acts[7] = { G_SAVE, G_LOAD, G_MENU, G_FFWD, G_QUIT, G_NONE, G_NONE };
+		if (hit == 6)	// Ask
+		{
+			gFlash = -1;
+			gAsk = 1; gAskDown = -1;
+			fprintf(stderr, "game panel: Ask open\n");
+			return G_NONE;
+		}
 		if (hit == 5)	// the panel's keyboard
 		{
 			gKeysOpen = true; gKeyPage = 0; gKeyTyped.clear();
@@ -982,6 +1024,7 @@ namespace banana
 		beginScreen(gScreen);
 		box("screen", false, 0, 0, 640, 480);
 		if (gKeysOpen) { gameKeysFrame(p); be->endScreen(); return; }	// (the panel is the keyboard while it is open)
+		if (gAsk) { gameAskFrame(p); be->endScreen(); return; }	// (and Ask's pages while they are)
 		if (gAchOpen) { gameAchFrame(p); be->endScreen(); return; }	// (and the achievements list while it is)
 		bool pk = companion && companion->active();
 		if (gbaPanel.pagesShown())
@@ -1116,11 +1159,14 @@ namespace banana
 		}
 		}
 		// ---- the tiles: RetroArch's commands by touch, and their buttons
-		const int ntiles = vkbd && gTouch ? 6 : 5;
-		const float tstep = ntiles == 6 ? 102 : 122, tw = ntiles == 6 ? 96 : 114;
-		for (int i = 0; i < ntiles; i++)
+		int tiles[7];
+		const int ntiles = gameTiles(tiles);
+		float tstep, tw;
+		tileRow(ntiles, tstep, tw);
+		for (int t = 0; t < ntiles; t++)
 		{
-			float x = 18 + i * tstep, y = 300;
+			const int i = tiles[t];
+			float x = 18 + t * tstep, y = 300;
 			bool on = gFlash == i;
 			box(on ? "pick" : "slot", on, x, y, tw, 120);
 			Color fg = on ? p.onPick : (i == 4 ? Color::hex(light ? 0xc8303c : 0xff8a96) : p.ink);	// (Quit: a red that reads on either)
@@ -1134,6 +1180,7 @@ namespace banana
 			float lw = text(lb, true, 19, 0, 0, fg, false, 0, true);
 			text(lb, true, 19, x + tw / 2 - lw / 2, y + 60, fg);
 			std::string kk = gPsp && i == 3 ? "R2" : GTILES[i].keys;	// (PPSSPP fast-forwards while R2 is held)
+			if (i == 6 && std::find(gCompKeys.begin(), gCompKeys.end(), BTN_Z) != gCompKeys.end()) kk = "Tap";	// (Back: the companion's here)
 			float kw = text(kk, false, 14, 0, 0, p.muted, false, 0, true);
 			text(kk, false, 14, x + tw / 2 - kw / 2, y + 90, on ? p.onPickAccent : p.muted);
 		}
@@ -1674,5 +1721,683 @@ namespace banana
 			gcTabX[i] = cx; gcTabW[i] = cell;
 			cx += cell;
 		}
+	}
+
+	// ---- Ask (hint.h): questions about the game to a language model, on the game panel ---------------------------
+	// The start page has the questions asked most (a tap asks one, with the game's screen when the switch is on), a
+	// question typed on the panel's keyboard, and the last answer; the answer's page has its pages, More (the full
+	// answer), Reply (a question that follows on), New (the start page) and Done (the tiles). The game keeps running on
+	// the other screen all the while.
+	namespace
+	{
+		struct Preset { const char* label; const char* ask; };
+		const Preset ASK_PRESETS[5] = {
+			{ "Where do I go next?", "Where should I go next? A nudge in the right direction, not a full walkthrough." },
+			{ "How do I beat this boss?", "How do I beat the boss or enemy I'm fighting?" },
+			{ "How do I solve this puzzle?", "How do I solve the puzzle I'm stuck on? Start with a hint." },
+			{ "Where's the item I need?", "Where do I find the item, key or ability I need to get further?" },
+			{ "Controls and moves", "What are the controls, and the moves or special attacks of the character I'm playing?" },
+		};
+		const char* const ASK_MORE = "Tell me more: the full answer, step by step. Spoilers are fine.";
+		struct AskBtn { int id; float x, y, w, h; std::string label; bool dim; };
+		const float ASK_LH = 26, ASK_TOP = 80, ASK_BOTTOM = 404, ASK_SIZE = 18;
+		std::string utf8(const std::u32string& u)
+		{
+			std::string o;
+			for (char32_t c : u)
+			{
+				if (c < 0x80) o += (char)c;
+				else if (c < 0x800) { o += (char)(0xc0 | c >> 6); o += (char)(0x80 | (c & 63)); }
+				else if (c < 0x10000) { o += (char)(0xe0 | c >> 12); o += (char)(0x80 | (c >> 6 & 63)); o += (char)(0x80 | (c & 63)); }
+				else { o += (char)(0xf0 | c >> 18); o += (char)(0x80 | (c >> 12 & 63)); o += (char)(0x80 | (c >> 6 & 63)); o += (char)(0x80 | (c & 63)); }
+			}
+			return o;
+		}
+		// the pictures in the screenshots folder now (the one the emulator writes next is the game's screen)
+		std::set<std::string> pngsIn(const std::string& dir)
+		{
+			std::set<std::string> out;
+			DIR* d = opendir(dir.c_str());
+			if (!d) return out;
+			while (dirent* e = readdir(d))
+			{
+				std::string n = e->d_name;
+				if (n.size() > 4 && n[0] != '.' && n.compare(n.size() - 4, 4, ".png") == 0) out.insert(n);
+			}
+			closedir(d);
+			return out;
+		}
+	}
+
+	int Settings::gameTiles(int* ids) const
+	{
+		int n = 0;
+		// Ask between Fast and Quit: Quit stays at the row's end, where the hand looks for it
+		for (int i = 0; i < 4; i++) ids[n++] = i;
+		if (askTile()) ids[n++] = 6;
+		ids[n++] = 4;
+		if (vkbd && gTouch) ids[n++] = 5;
+		return n;
+	}
+
+	std::string Settings::gameAskView() const
+	{
+		if (!gAsk) return "";
+		if (gAsk == 1) return "start";
+		if (gAsk == 2) return "typing";
+		if (gAsk == 4) return "pin";
+		if (gAsk == 5) return "pins";
+		if (gAskShotWait) return "asking";
+		const hint::Status st = gAskConv.status();
+		return st.state == 2 ? "answer" : st.state == 3 ? "failed" : "asking";
+	}
+
+	Settings::GameAction Settings::askQuestion(const std::string& q, bool fresh, const std::string& shown)
+	{
+		if (q.empty() || gAskConv.busy() || gAskShotWait) return G_NONE;
+		// a conversation as long as it may be: the next question starts a new one
+		gAskShown = shown.empty() ? q : shown;
+		if (fresh || gAskConv.status().turns >= hint::Conversation::MAX_TURNS || gAskTopic.empty())
+		{
+			if (fresh || gAskConv.status().turns >= hint::Conversation::MAX_TURNS) gAskConv.reset(gTitle, gSystem, gRomPath);
+			gAskTopic = gAskShown;
+		}
+		gAsk = 3; gAskTop = 0;
+		gAskPending = q;
+		// (a PSP game: PPSSPP has no SCREENSHOT command, and the question went without the picture after 5 s of waiting)
+		if (!gAskShot || gPsp)
+		{
+			askSend("");
+			return G_NONE;
+		}
+		// the emulator writes the game's screen into the screenshots folder: the next picture there is it
+		gAskShotBefore = pngsIn(gAskShotDir);
+		gAskShotAt = now;
+		gAskShotWait = true;
+		gAskShotSize = -1;
+		gAskShotFile.clear();
+		fprintf(stderr, "ask: the game's screen asked for (%s)\n", gAskShotDir.c_str());
+		return G_SHOT;
+	}
+
+	void Settings::askSend(const std::string& png)
+	{
+		gAskConv.ask(gAskCfg, gAskPending, png, now);
+		fprintf(stderr, "ask: \"%s\" to %s (%s)\n", gAskPending.c_str(), gAskCfg.model.c_str(),
+			png.empty() ? "no screenshot" : (std::to_string(png.size() / 1024) + " KB screenshot").c_str());
+		gAskPending.clear();
+		gAskShotWait = false;
+		gAskShotBefore.clear();
+	}
+
+	bool Settings::askUpdate(double t)
+	{
+		bool changed = false;
+		if (gAskShotWait)
+		{
+			// the new picture, once it is written out (its size the same at two looks, 100 ms apart)
+			if (gAskShotFile.empty())
+				for (auto& n : pngsIn(gAskShotDir))
+					if (!gAskShotBefore.count(n)) { gAskShotFile = gAskShotDir + "/" + n; break; }
+			struct stat stt;
+			if (!gAskShotFile.empty() && stat(gAskShotFile.c_str(), &stt) == 0 && stt.st_size > 0)
+			{
+				if (stt.st_size == gAskShotSize)
+				{
+					std::string png;
+					// (a picture bigger than the servers take goes without: 5 MB is Anthropic's limit, base64 adds a third)
+					if (stt.st_size < 3500 * 1024)
+					{
+						std::ifstream f(gAskShotFile, std::ios::binary);
+						png.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+					}
+					else fprintf(stderr, "ask: the screenshot is too big to send (%lld bytes)\n", (long long)stt.st_size);
+					// (the picture was taken for the question, not by the player: it doesn't stay in their folder)
+					unlink(gAskShotFile.c_str());
+					askSend(png);
+					changed = true;
+				}
+				else gAskShotSize = stt.st_size;
+			}
+			else if (t - gAskShotAt > 5000)
+			{
+				fprintf(stderr, "ask: no screenshot from the emulator in 5 s: the question goes without\n");
+				askSend("");
+				changed = true;
+			}
+		}
+		const hint::Status st = gAskConv.status();
+		if (st.gen != gAskSeen)
+		{
+			if (gAskSeen >= 0 && (st.state == 2 || st.state == 3)) wake = true;	// (an answer lights a dimmed panel)
+			gAskSeen = st.gen;
+			gAskTop = 0;
+			changed = true;
+		}
+		if (gAsk && (st.state == 1 || gAskShotWait))
+		{
+			const int sec = (int)((t - (gAskShotWait ? gAskShotAt : st.started)) / 1000);
+			if (sec != gAskTick) { gAskTick = sec; changed = true; }
+		}
+		return changed;
+	}
+
+	namespace
+	{
+		// a page's buttons. Ids: 0-4 the presets, 5 Type, 6 Screenshot, 7 The last answer, 8 back to the tiles, 9 the pins;
+		// the answer's 20 Prev, 21 Next, 22 More (Retry), 23 Reply, 26 Pin, 24 New, 25 Done; a pin's 27 Unpin, 28 back
+		// to the pins; the pins' 30+ each one, 40 Prev, 41 Next, 42 back to the start page
+		const int PINS_PER_PAGE = 5;
+		const int ASK_PER = 12;	// the answer's rows on the panel at once: (ASK_BOTTOM - ASK_TOP) / ASK_LH
+		// where the answer is, for its header: "2/3" as pages of a screen each (the last when its end shows); "" when it
+		// fits on one
+		std::string askPos(int top, int rows)
+		{
+			if (rows <= ASK_PER) return "";
+			const int pages = (rows + ASK_PER - 1) / ASK_PER, at = top + ASK_PER >= rows ? pages : top / ASK_PER + 1;
+			return std::to_string(at) + "/" + std::to_string(pages);
+		}
+		struct AskBtnState { bool hasLast, busy, failed, shot, pinned; int top, rows, npins, pinPage; };
+		std::vector<AskBtn> askBtns(int page, const AskBtnState& s)
+		{
+			std::vector<AskBtn> b;
+			if (page == 1)
+			{
+				for (int i = 0; i < 6; i++)
+					b.push_back({ i, i % 2 ? 326.f : 18.f, 80.f + (i / 2) * 68, 296, 60, i < 5 ? ASK_PRESETS[i].label : "Type a question...", s.busy });
+				// (Screenshot, the last answer and the pins in a row: a pinned answer reads with no Wi-Fi)
+				b.push_back({ 6, 18, 292, 196, 52, s.shot ? "Screenshot: on" : "Screenshot: off", false });
+				b.push_back({ 7, 222, 292, 196, 52, "The last answer", !s.hasLast });
+				b.push_back({ 9, 426, 292, 196, 52, s.npins ? "Pinned (" + std::to_string(s.npins) + ")" : "Pinned", s.npins == 0 });
+				b.push_back({ 8, 18, 414, 604, 54, "Back to the game panel", false });
+			}
+			else if (page == 3)
+			{
+				const int id[7] = { 20, 21, 22, 23, 26, 24, 25 };
+				const char* lb[7] = { "Prev", "Next", s.failed ? "Retry" : "More", "Reply", s.pinned ? "Pinned" : "Pin", "New", "Done" };
+				const bool dim[7] = { s.top <= 0, s.top + ASK_PER >= s.rows, s.busy, s.busy || s.failed, s.busy || s.failed || s.pinned, false, false };
+				for (int i = 0; i < 7; i++) b.push_back({ id[i], 18 + i * 87.f, 414, 82, 54, lb[i], dim[i] });
+			}
+			else if (page == 4)
+			{
+				const int id[5] = { 20, 21, 27, 28, 25 };
+				const char* lb[5] = { "Prev", "Next", "Unpin", "Back", "Done" };
+				const bool dim[5] = { s.top <= 0, s.top + ASK_PER >= s.rows, false, false, false };
+				for (int i = 0; i < 5; i++) b.push_back({ id[i], 18 + i * 122.f, 414, 116, 54, lb[i], dim[i] });
+			}
+			else if (page == 5)
+			{
+				const int from = s.pinPage * PINS_PER_PAGE;
+				for (int i = 0; i < PINS_PER_PAGE && from + i < s.npins; i++) b.push_back({ 30 + from + i, 18, 80.f + i * 64, 604, 56, "", false });
+				const int pages = std::max(1, (s.npins + PINS_PER_PAGE - 1) / PINS_PER_PAGE);
+				b.push_back({ 40, 18, 414, 196, 54, "Prev", s.pinPage <= 0 });
+				b.push_back({ 41, 222, 414, 196, 54, "Next", s.pinPage >= pages - 1 });
+				b.push_back({ 42, 426, 414, 196, 54, "Back", false });
+			}
+			return b;
+		}
+	}
+
+	// the answer's lines at the panel's width (its own line breaks kept, a blank line between paragraphs)
+	static std::vector<std::string> askLines(const std::shared_ptr<rnds::Font>& R, const std::string& t, float width)
+	{
+		std::vector<std::string> out;
+		if (!R) return out;
+		rnds::TextStyle st;
+		st.font = R; st.size = ASK_SIZE;
+		size_t a = 0;
+		while (a <= t.size())
+		{
+			size_t e = t.find('\n', a);
+			std::string para = t.substr(a, e == std::string::npos ? std::string::npos : e - a);
+			if (para.empty()) out.push_back("");
+			else for (auto& ln : rnds::layoutWrap(rnds::utf8to32(para), st, (int)width)) out.push_back(utf8(ln.text));
+			if (e == std::string::npos) break;
+			a = e + 1;
+		}
+		return out;
+	}
+
+	Settings::GameAction Settings::gameAskTouch(float lx, float ly, bool down)
+	{
+		const hint::Status st = gAskConv.status();
+		const bool busy = st.state == 1 || gAskShotWait;
+		// the keyboard: a key types on the press, the bar on the release
+		if (gAsk == 2)
+		{
+			if (!down) return G_NONE;
+			if (ly >= VK_BAR_Y && ly < VK_BAR_Y + VK_BAR_H)
+			{
+				const int i = (int)((lx - 12) / 88);
+				if (lx < 12 || i < 0 || i > 6 || lx >= 12 + i * 88 + 84) return G_NONE;
+				switch (i)
+				{
+				case 0: case 1: gAskKeyPage = i; break;
+				case 2: gAskShift ^= 1; break;
+				case 3: if (!gAskText.empty() && gAskText.back() != ' ') gAskText += ' '; break;
+				case 4: if (!gAskText.empty()) popChar(gAskText); break;
+				case 5:
+				{
+					std::string q = gAskText;
+					while (!q.empty() && q.back() == ' ') q.pop_back();
+					if (q.empty()) return G_NONE;
+					gAskText.clear();
+					return askQuestion(q, !gAskFollow);
+				}
+				case 6: gAsk = gAskFollow ? 3 : 1; break;
+				}
+				return G_NONE;
+			}
+			if (ly >= VK_Y && ly < VK_Y + 4 * (VK_CH + VK_RGAP))
+			{
+				const int c = (int)((lx - VK_X) / VK_CW), r = (int)((ly - VK_Y) / (VK_CH + VK_RGAP));
+				const float ry = ly - VK_Y - r * (VK_CH + VK_RGAP);
+				if (c < 0 || c > 9 || r < 0 || r > 3 || ry >= VK_CH) return G_NONE;
+				const VKey& k = VK_PAGES[gAskKeyPage == 1 ? 1 : 0][r * 10 + c];
+				if (!k.label || gAskText.size() >= 300) return G_NONE;
+				std::string ch = k.label;
+				if (gAskKeyPage == 0 && ch.size() == 1 && isalpha((unsigned char)ch[0]))
+				{
+					// lower case, but a capital at the start (shift: the next letter the other way)
+					bool upper = gAskText.empty() || (gAskText.size() >= 2 && gAskText.back() == ' ' && strchr(".?!", gAskText[gAskText.size() - 2]));
+					if (gAskShift) { upper = !upper; gAskShift = 0; }
+					ch[0] = upper ? (char)toupper((unsigned char)ch[0]) : (char)tolower((unsigned char)ch[0]);
+				}
+				gAskText += ch;
+			}
+			return G_NONE;
+		}
+		const AskBtnState bs{ st.state >= 2 || busy, busy, st.state == 3, gAskShot, st.state == 2 && gAskPinnedGen == st.gen, gAskTop, gAskRows,
+			(int)gAskPins.size(), gAskPinPage };
+		const std::vector<AskBtn> btns = askBtns(gAsk, bs);
+		// an answer's text (a live one or a pin): a press there may become a drag that scrolls it; one that did is no tap
+		if ((gAsk == 3 || gAsk == 4) && down) { gAskDragY = ly >= ASK_TOP - 8 && ly < ASK_BOTTOM ? ly : -1; gAskDragTop = gAskTop; gAskDragging = false; }
+		if (!down && gAskDragging) { gAskDragging = false; gAskDragY = -1; gAskDown = -1; return G_NONE; }
+		if (!down) gAskDragY = -1;
+		int hit = -1;
+		for (auto& b : btns)
+			if (lx >= b.x && lx < b.x + b.w && ly >= b.y && ly < b.y + b.h && !b.dim) hit = b.id;
+		if (down) { gAskDown = hit; return G_NONE; }
+		const int was = gAskDown;
+		gAskDown = -1;
+		if (hit < 0 || hit != was) return G_NONE;
+		switch (hit)
+		{
+		case 0: case 1: case 2: case 3: case 4: return askQuestion(ASK_PRESETS[hit].ask, true, ASK_PRESETS[hit].label);
+		case 5: gAsk = 2; gAskFollow = false; gAskText.clear(); gAskKeyPage = 0; gAskShift = 0; return G_NONE;
+		case 6: gAskShot = !gAskShot; return G_NONE;
+		case 7: gAsk = 3; return G_NONE;
+		case 8: gAsk = 0; return G_NONE;
+		case 20: gAskTop = std::max(0, gAskTop - ASK_PER); return G_NONE;	// (Prev, Next: a screen's worth)
+		case 21: gAskTop = std::max(0, std::min(gAskRows - ASK_PER, gAskTop + ASK_PER)); return G_NONE;
+		case 22:
+			if (st.state == 3)	// Retry: the same question again, as it was asked (its conversation kept)
+				return askQuestion(st.question, false, gAskShown);
+			return askQuestion(ASK_MORE, false, "More detail");
+		case 23: gAsk = 2; gAskFollow = true; gAskText.clear(); gAskKeyPage = 0; gAskShift = 0; return G_NONE;
+		case 24: gAsk = 1; return G_NONE;
+		case 25: gAsk = 0; return G_NONE;
+		case 26: askPinAnswer(); return G_NONE;
+		case 9: if (!gAskPins.empty()) { gAsk = 5; gAskPinPage = 0; } return G_NONE;
+		case 27:	// Unpin: the file goes, the list again (the start page when it was the last)
+			if (gAskPin >= 0 && gAskPin < (int)gAskPins.size())
+			{
+				fprintf(stderr, "ask: unpinned \"%s\"\n", gAskPins[gAskPin].title.c_str());
+				hint::removePin(gAskPinDir, gAskPins[gAskPin].id);
+				gAskPins = hint::loadPins(gAskPinDir);
+			}
+			gAsk = gAskPins.empty() ? 1 : 5; gAskPin = -1;
+			gAskPinPage = std::min(gAskPinPage, std::max(0, ((int)gAskPins.size() - 1) / PINS_PER_PAGE));
+			return G_NONE;
+		case 28: gAsk = 5; gAskPin = -1; return G_NONE;
+		case 40: gAskPinPage = std::max(0, gAskPinPage - 1); return G_NONE;
+		case 41: gAskPinPage++; return G_NONE;
+		case 42: gAsk = 1; return G_NONE;
+		}
+		if (hit >= 30 && hit - 30 < (int)gAskPins.size()) { gAsk = 4; gAskPin = hit - 30; gAskTop = 0; }
+		return G_NONE;
+	}
+
+	// a finger moving on the answer's text: the text follows it, a row for every row's height it went (past a little
+	// way, so a shaky tap stays a tap)
+	void Settings::askDrag(float ly)
+	{
+		if (gAskDragY < 0) return;
+		const float dy = gAskDragY - ly;
+		if (!gAskDragging && std::fabs(dy) < 12) return;
+		gAskDragging = true;
+		gAskDown = -1;
+		gAskTop = std::max(0, std::min(gAskRows - ASK_PER, gAskDragTop + (int)std::lround(dy / ASK_LH)));
+	}
+
+	std::string Settings::askAnswerText(const hint::Status& st) const
+	{
+		std::string t = st.text;
+		if (!st.sources.empty())
+		{
+			t += "\n\nFrom: ";
+			for (size_t i = 0; i < st.sources.size() && i < 4; i++) t += (i ? ", " : "") + st.sources[i];
+		}
+		return t;
+	}
+
+	// Pin: the answer on the card for this game, named after the conversation's first question (a follow-up's after
+	// that and its own: "Sub-Zero's moves: fatalities")
+	void Settings::askPinAnswer()
+	{
+		const hint::Status st = gAskConv.status();
+		if (st.state != 2 || gAskPinnedGen == st.gen) return;
+		std::string title = gAskTopic.empty() ? gAskShown : gAskTopic;
+		if (!gAskTopic.empty() && gAskShown != gAskTopic)
+			title += gAskShown == "More detail" ? std::string(" (more)") : (strchr("?!.", gAskTopic.back()) ? " " : ": ") + gAskShown;
+		if (hint::savePin(gAskPinDir, title, askAnswerText(st)))
+		{
+			gAskPinnedGen = st.gen;
+			gAskPins = hint::loadPins(gAskPinDir);
+			fprintf(stderr, "ask: pinned \"%s\" (%zu for this game)\n", title.c_str(), gAskPins.size());
+		}
+		else fprintf(stderr, "ask: couldn't pin in %s\n", gAskPinDir.c_str());
+	}
+
+	void Settings::gameAskFrame(const SPal& p)
+	{
+		const hint::Status st = gAskConv.status();
+		const bool busy = st.state == 1 || gAskShotWait;
+		auto button = [&](const AskBtn& b)
+		{
+			const bool on = gAskDown == b.id;
+			box(on ? "pick" : "slot", on, b.x, b.y, b.w, b.h);
+			const Color& fg = on ? p.onPick : b.dim ? p.muted : p.ink;
+			std::string lb = fit(b.label, true, 19, b.w - 16);
+			const float tw = text(lb, true, 19, 0, 0, fg, false, 0, true);
+			text(lb, true, 19, b.x + (b.w - tw) / 2, b.y + b.h / 2 - 12, fg);
+		};
+		const AskBtnState bs{ st.state >= 2 || busy, busy, st.state == 3, gAskShot, st.state == 2 && gAskPinnedGen == st.gen, gAskTop, gAskRows,
+			(int)gAskPins.size(), gAskPinPage };
+		// a move list's input (hint.h's MoveLine): directions as arrows, buttons in a box with the game's own name for
+		// them, the rest as text; its width, and drawn from x when draw is set
+		auto arrow = [&](char d, float x, float y, const Color& c)
+		{
+			static const char* const RIGHT[7] = { "...#...", "....#..", ".....#.", "#######", ".....#.", "....#..", "...#..." };
+			static const char* const DOWNRIGHT[7] = { "#......", ".#.....", "..#...#", "...#..#", "....#.#", ".....##", "..#####" };
+			static const char* const NEUTRAL[7] = { ".......", "..###..", ".#...#.", ".#...#.", ".#...#.", "..###..", "......." };
+			// (numpad: 6 and 3 as drawn, the others turned a quarter at a time; 5 is no direction)
+			const char* const* base = d == '5' ? NEUTRAL : (d == '6' || d == '2' || d == '4' || d == '8') ? RIGHT : DOWNRIGHT;
+			const int turns = d == '2' || d == '1' ? 1 : d == '4' || d == '7' ? 2 : d == '8' || d == '9' ? 3 : 0;
+			const int k = std::max(1, (int)std::lround(2 * s));
+			const float x0 = std::round(X(x)), y0 = std::round(X(y));
+			for (int r = 0; r < 7; r++)
+				for (int q = 0; q < 7; q++)
+				{
+					int sr = r, sc = q;	// (where the picture's pixel comes from, turned a quarter clockwise each time)
+					for (int t = 0; t < turns; t++) { const int nr = 6 - sc, nc = sr; sr = nr; sc = nc; }
+					if (base[sr][sc] == '#') be->fill(x0 + q * k, y0 + r * k, (float)k, (float)k, c);
+				}
+		};
+		auto buttonBox = [&](float x, float y, float w, float h)
+		{
+			const float t = std::max(1.0f, std::round(1.5f * s)), X0 = std::round(X(x)), Y0 = std::round(X(y)), W = std::round(X(w)), H = std::round(X(h));
+			be->fill(X0 + t, Y0, W - 2 * t, t, p.accent);
+			be->fill(X0 + t, Y0 + H - t, W - 2 * t, t, p.accent);
+			be->fill(X0, Y0 + t, t, H - 2 * t, p.accent);
+			be->fill(X0 + W - t, Y0 + t, t, H - 2 * t, p.accent);
+		};
+		auto moveInput = [&](const hint::MoveLine& m, float x, float top, bool draw)
+		{
+			float w = 0;
+			for (auto& part : m.input)
+				if (part.kind == 'd') { if (draw) arrow(part.text[0], x + w, top + 6, p.ink); w += 16; }
+				else if (part.kind == 'b')
+				{
+					const float tw = text(part.text, true, 15, 0, 0, p.ink, false, 0, true), bw = tw + 12;
+					if (draw) { buttonBox(x + w, top + 1, bw, 23); text(part.text, true, 15, x + w + 6, top + 3, p.ink); }
+					w += bw + 3;
+				}
+				else
+				{
+					const float tw = text(part.text, false, 16, 0, 0, p.muted, false, 0, true);
+					if (draw) text(part.text, false, 16, x + w, top + 2, p.muted);
+					w += tw;
+				}
+			return w;
+		};
+		// an answer's rows at the panel's width: its lines wrapped, a move list's line as a row of its own (the name, its
+		// input at the right; a name too long for both: the input on the row under it)
+		// part: 1 name and input, 2 the name, 3 the input, 4 a line with inputs inside its words (inl)
+		struct Row { std::string text; int move = -1, part = 0; std::vector<hint::MovePart> inl; };
+		// a part's width as drawn in a line of text: words at the answer's size, arrows, buttons in their boxes
+		auto partW = [&](const hint::MovePart& pt)
+		{
+			if (pt.kind == 'd') return 16.f;
+			if (pt.kind == 'b') return text(pt.text, true, 15, 0, 0, p.ink, false, 0, true) + 15;
+			return text(pt.text, false, ASK_SIZE, 0, 0, p.ink, false, 0, true);
+		};
+		// a line with inputs inside it, wrapped at the panel's width a word at a time (an input and what is joined to it,
+		// "214+[B]", stays whole)
+		auto inlineRows = [&](const std::vector<hint::MovePart>& parts)
+		{
+			struct Unit { std::vector<hint::MovePart> parts; float w = 0; bool space = false; };
+			std::vector<Unit> units(1);
+			for (auto& pt : parts)
+			{
+				if (pt.kind != 't') { units.back().parts.push_back(pt); units.back().w += partW(pt); continue; }
+				size_t a = 0;
+				while (a < pt.text.size())
+				{
+					const bool sp = pt.text[a] == ' ';
+					size_t e = a;
+					while (e < pt.text.size() && (pt.text[e] == ' ') == sp) e++;
+					if (sp) units.push_back({ { { 't', pt.text.substr(a, e - a) } }, 0, true });
+					else
+					{
+						if (units.back().space) units.push_back({});
+						units.back().parts.push_back({ 't', pt.text.substr(a, e - a) });
+					}
+					if (sp) { units.back().w = partW(units.back().parts[0]); units.push_back({}); }
+					else units.back().w += partW(units.back().parts.back());
+					a = e;
+				}
+			}
+			std::vector<Row> rows(1);
+			float x = 0;
+			for (auto& u : units)
+			{
+				if (u.parts.empty()) continue;
+				if (u.space && x == 0) continue;	// (no space at a line's start)
+				if (!u.space && x > 0 && x + u.w > 580) { rows.push_back({}); x = 0; }
+				for (auto& pt : u.parts) rows.back().inl.push_back(pt);
+				x += u.w;
+			}
+			for (auto& r : rows) r.part = 4;
+			return rows;
+		};
+		auto answerRows = [&](const std::string& t, std::vector<hint::MoveLine>& moves)
+		{
+			std::vector<Row> rows;
+			// (an answer with move rows: only there is a run of digits in a sentence an input)
+			bool hasMoves = false;
+			for (size_t a = 0; a <= t.size() && !hasMoves;)
+			{
+				const size_t e = t.find('\n', a);
+				hint::MoveLine m;
+				hasMoves = hint::parseMove(t.substr(a, e == std::string::npos ? std::string::npos : e - a), m);
+				if (e == std::string::npos) break;
+				a = e + 1;
+			}
+			size_t a = 0;
+			while (a <= t.size())
+			{
+				const size_t e = t.find('\n', a);
+				const std::string line = t.substr(a, e == std::string::npos ? std::string::npos : e - a);
+				hint::MoveLine m;
+				if (hint::parseMove(line, m))
+				{
+					const float nw = text(m.name, true, 18, 0, 0, p.ink, false, 0, true), iw = moveInput(m, 0, 0, false);
+					moves.push_back(m);
+					const int i = (int)moves.size() - 1;
+					if (nw + 16 + iw <= 580) rows.push_back({ "", i, 1 });
+					else { rows.push_back({ "", i, 2 }); rows.push_back({ "", i, 3 }); }
+				}
+				else
+				{
+					const std::vector<hint::MovePart> inl = hint::inlineMoves(line, hasMoves);
+					if (!inl.empty()) for (auto& r : inlineRows(inl)) rows.push_back(r);
+					else for (auto& l : askLines(R, line, 580)) rows.push_back({ l });
+				}
+				if (e == std::string::npos) break;
+				a = e + 1;
+			}
+			return rows;
+		};
+		auto drawAnswer = [&](const std::string& t)
+		{
+			std::vector<hint::MoveLine> moves;
+			const std::vector<Row> rows = answerRows(t, moves);
+			const int per = ASK_PER;
+			gAskRows = (int)rows.size();
+			gAskTop = std::max(0, std::min(gAskTop, gAskRows - per));
+			for (int i = 0; i < per; i++)
+			{
+				const size_t at = (size_t)(gAskTop + i);
+				if (at >= rows.size()) break;
+				const Row& r = rows[at];
+				const float top = ASK_TOP + i * ASK_LH;
+				if (r.part == 4)
+				{
+					float x = 30;
+					for (auto& pt : r.inl)
+					{
+						if (pt.kind == 'd') arrow(pt.text[0], x, top + 6, p.ink);
+						else if (pt.kind == 'b')
+						{
+							const float bw = text(pt.text, true, 15, 0, 0, p.ink, false, 0, true) + 12;
+							buttonBox(x, top + 1, bw, 23);
+							text(pt.text, true, 15, x + 6, top + 3, p.ink);
+						}
+						else text(pt.text, false, ASK_SIZE, x, top, p.ink);
+						x += partW(pt);
+					}
+					continue;
+				}
+				if (r.move < 0)
+				{
+					const bool from = r.text.compare(0, 6, "From: ") == 0;
+					text(r.text, false, ASK_SIZE, 30, top, from ? p.muted : p.ink);
+					continue;
+				}
+				const hint::MoveLine& m = moves[r.move];
+				if (r.part != 3) text(fit(m.name, true, 18, 580), true, 18, 30, top, p.ink);
+				if (r.part != 2) moveInput(m, 610 - moveInput(m, 0, 0, false), top, true);
+			}
+		};
+		if (gAsk == 5)
+		{
+			// the game's pinned answers: each one's name and when it was pinned, the newest first
+			box("bubble", false, 18, 14, 604, 54);
+			text("Pinned answers", true, 22, 38, 28, p.ink);
+			std::string g = fit(gTitle, true, 17, 300);
+			const float gw = text(g, true, 17, 0, 0, p.muted, false, 0, true);
+			text(g, true, 17, 602 - gw, 31, p.muted);
+			for (auto& b : askBtns(5, bs))
+			{
+				if (b.id < 30 || b.id >= 40) { button(b); continue; }
+				const hint::Pin& pin = gAskPins[b.id - 30];
+				const bool on = gAskDown == b.id;
+				box(on ? "pick" : "slot", on, b.x, b.y, b.w, b.h);
+				char when[32] = "";
+				const time_t tt = (time_t)pin.when;
+				struct tm lt;
+				if (pin.when && localtime_r(&tt, &lt)) strftime(when, sizeof when, "%Y-%m-%d", &lt);
+				const float ww = text(when, false, 15, 0, 0, p.muted, false, 0, true);
+				text(fit(pin.title, true, 19, b.w - ww - 44), true, 19, b.x + 16, b.y + b.h / 2 - 12, on ? p.onPick : p.ink);
+				text(when, false, 15, b.x + b.w - 14 - ww, b.y + b.h / 2 - 9, on ? p.onPick : p.muted);
+			}
+			return;
+		}
+		if (gAsk == 4 && gAskPin >= 0 && gAskPin < (int)gAskPins.size())
+		{
+			// a pinned answer: read from the card, as it was when it was pinned
+			const hint::Pin& pin = gAskPins[gAskPin];
+			box("bubble", false, 18, 14, 604, 54);
+			drawAnswer(pin.text);
+			const std::string right = askPos(gAskTop, gAskRows);
+			const float rw = right.empty() ? 0 : text(right, true, 17, 0, 0, p.muted, false, 0, true);
+			if (!right.empty()) text(right, true, 17, 602 - rw, 31, p.muted);
+			text(fit(pin.title, true, 19, 560 - rw), true, 19, 38, 29, p.ink);
+			for (auto& b : askBtns(4, bs)) button(b);
+			return;
+		}
+		if (gAsk == 2)
+		{
+			// the keyboard: what is typed at the top (its end, when it is longer than two lines), the keys, the bar
+			box("bubble", false, 12, 8, 616, 50);
+			const std::string shown = gAskText.empty() ? (gAskFollow ? "Type what to ask next" : "Type a question about the game") : gAskText + "_";
+			const int n = wrapLines(shown, 17, 592);
+			std::string t = shown;
+			if (n > 2) t = "..." + shown.substr(shown.size() - std::min(shown.size(), (size_t)90));
+			wrapped(t, 17, 24, 12, 592, 2, gAskText.empty() ? p.muted : p.ink);
+			const VKey* pg = VK_PAGES[gAskKeyPage == 1 ? 1 : 0];
+			for (int r = 0; r < 4; r++)
+				for (int c = 0; c < 10; c++)
+				{
+					const VKey& k = pg[r * 10 + c];
+					if (!k.label) continue;
+					const float x = VK_X + c * VK_CW, y = VK_Y + r * (VK_CH + VK_RGAP), w = VK_CW - 4;
+					box("slot", false, x, y, w, VK_CH);
+					std::string lb = k.label;
+					if (gAskKeyPage == 0 && lb.size() == 1 && isalpha((unsigned char)lb[0]) && !gAskShift && !gAskText.empty()) lb[0] = (char)tolower((unsigned char)lb[0]);
+					const float tw = text(lb, true, 20, 0, 0, p.ink, false, 0, true);
+					text(lb, true, 20, x + (w - tw) / 2, y + VK_CH / 2 - 11, p.ink);
+				}
+			const char* bar[7] = { "abc", "sym", "SHIFT", "SPACE", "DEL", "ASK", "BACK" };
+			for (int i = 0; i < 7; i++)
+			{
+				const float x = 12 + i * 88, w = 84;
+				const bool on = (i < 2 && gAskKeyPage == i) || (i == 2 && gAskShift) || i == 5;
+				box(on ? "pick" : "slot", on, x, VK_BAR_Y, w, VK_BAR_H);
+				const Color& fg = on ? p.onPick : p.ink;
+				const float tw = text(bar[i], true, 18, 0, 0, fg, false, 0, true);
+				text(bar[i], true, 18, x + (w - tw) / 2, VK_BAR_Y + 13, fg);
+			}
+			text(gAskShot ? "Ask sends your question with the game's screen. The game keeps running." :
+				"Ask sends your question (no screenshot). The game keeps running.", false, 15, 12, 384, p.muted);
+			return;
+		}
+		if (gAsk == 1)
+		{
+			box("bubble", false, 18, 14, 604, 54);
+			text("Ask about this game", true, 22, 38, 28, p.ink);
+			std::string g = fit(gTitle, true, 17, 300);
+			const float gw = text(g, true, 17, 0, 0, p.muted, false, 0, true);
+			text(g, true, 17, 602 - gw, 31, p.muted);
+			for (auto& b : askBtns(1, bs)) button(b);
+			const std::string who = gAskCfg.anthropic() ? gAskCfg.model : gAskCfg.model + " at " + gAskCfg.endpoint();
+			wrapped("Answers come from " + who + " with your key in banana/hints.conf" +
+				(gAskCfg.anthropic() && gAskCfg.search ? ", and may use a web search." : ".") + " The game keeps running.", 15, 24, 356, 592, 2, p.muted);
+			return;
+		}
+		// the answer's page
+		box("bubble", false, 18, 14, 604, 54);
+		std::string right;
+		if (busy) right = std::to_string(std::max(0, gAskTick)) + " s";
+		else if (st.state == 2) right = askPos(gAskTop, gAskRows);
+		const float rw = right.empty() ? 0 : text(right, true, 17, 0, 0, p.muted, false, 0, true);
+		if (!right.empty()) text(right, true, 17, 602 - rw, 31, p.muted);
+		const std::string q = gAskShown.empty() ? st.question : gAskShown;
+		text(fit(q, true, 19, 560 - rw), true, 19, 38, 29, p.ink);
+		if (busy)
+		{
+			wrapped(gAskShotWait ? "Taking a picture of the game's screen..." :
+				"Asking " + gAskCfg.model + "..." + (gAskCfg.anthropic() && gAskCfg.search ? " A web search can take half a minute." : ""),
+				ASK_SIZE, 30, ASK_TOP + 10, 580, 3, p.accent);
+			wrapped("The game keeps running on the other screen. Done goes back to the tiles; the answer waits here.", 15, 30, ASK_TOP + 110, 580, 3, p.muted);
+		}
+		else if (st.state == 3)
+		{
+			wrapped(st.error, ASK_SIZE, 30, ASK_TOP + 10, 580, 6, p.accent);
+			wrapped("Retry asks again; banana/hints.conf on the card has the key and the model.", 15, 30, ASK_TOP + 190, 580, 3, p.muted);
+		}
+		else if (st.state == 2) drawAnswer(askAnswerText(st));
+		for (auto& b : askBtns(3, bs)) button(b);
 	}
 }

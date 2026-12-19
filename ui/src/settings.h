@@ -25,6 +25,7 @@
 #include "achievements.h"
 #include "lang.h"
 #include "gamesync.h"
+#include "hint.h"
 #include <map>
 #include <memory>
 #include <mutex>
@@ -120,7 +121,8 @@ namespace banana
 		// The game panel (settings.cpp, end): while a RetroArch game runs on one panel through a DRM lease, the other
 		// shows the game's RetroAchievements (progress and the latest unlocks with their badges) and touch tiles for
 		// RetroArch (save, load, its menu, fast forward, quit), in the in-game menu's look.
-		enum GameAction { G_NONE, G_SAVE, G_LOAD, G_MENU, G_FFWD, G_QUIT, G_LOADSLOT };
+		// G_SHOT: Ask wants the game's screen (the emulator's SCREENSHOT command: RetroArch and BananaFront both have it)
+		enum GameAction { G_NONE, G_SAVE, G_LOAD, G_MENU, G_FFWD, G_QUIT, G_LOADSLOT, G_SHOT };
 		void gameOpen(const std::string& title, const std::string& system, int screen, bool touch);
 		// the panel's on-screen keyboard (a computer's game: C64, ZX Spectrum): the virtual keyboard the emulator
 		// reads as a USB one (vkbd.h), made before the game starts. null: no Keys tile on the panel
@@ -143,6 +145,9 @@ namespace banana
 		void gameRender();
 		GameAction gameTouch(float x, float y, bool down);	// device px on the panel's screen
 		bool gameKeysOpen() const { return gKeysOpen; }	// (tests: the panel's keyboard page is up)
+		// (tests) Ask's page: "" closed, "start", "typing", "asking", "answer", "failed"; and the panel's tiles
+		std::string gameAskView() const;
+		bool gameAskTile() const { return askTile(); }
 		// (tests: what the GBA Pokémon companion's panel shows: "game" (the tiles), "pages:<page>", "" without one; the
 		// game companion's: "game" or "gc:<page>")
 		std::string gamePanelView() const;
@@ -153,7 +158,8 @@ namespace banana
 		// F's combos are printed), a button whose job is Companion (Settings > Other systems > Buttons > Game Boy
 		// Advance: Back's, by default) switches between the menu and the companion. True: the panel changed
 		bool gameButton(int code, double nowMs);
-		void gameTouchMove(float x, float y);				// a press moving (the GBA companion's pages scroll by drag)
+		void gameTouchMove(float x, float y);				// a press moving (the GBA companion's pages and Ask's answers scroll by drag)
+		int gameAskTop() const { return gAskTop; }			// (tests: the answer's first row shown)
 		// the GBA Pokémon companion's pages (gba/panel.h) for the game the host runs one for: host, null none (after
 		// gameOpen, with companion set); gbaRelease before the host goes
 		void gbaAttach(gba::Host* host);
@@ -962,6 +968,47 @@ namespace banana
 		std::string gKeyTyped;
 		void gameKeysFrame(const SPal& p);
 		void gameKeyTap(int code, bool shift, const char* label);
+		// Ask (hint.h): questions about the game to a language model, with the player's own key in banana/hints.conf;
+		// its tile shows only when that file has one, and when the panel's screen has a touchscreen
+		hint::Config gAskCfg;
+		hint::Conversation gAskConv;
+		int gAsk = 0;					// 0 closed, 1 the start page (the questions), 2 the keyboard, 3 the answer, 4 a pinned
+										// answer, 5 the game's pinned answers
+		bool gAskShot = true;			// the game's screen goes with the question (the start page's switch)
+		bool gAskFollow = false;		// the keyboard's question follows on from the answer (Reply), else a new one
+		std::string gAskText;			// typed so far
+		std::string gAskShown;			// the question as the answer's page shows it (a preset's label, not its words)
+		int gAskKeyPage = 0, gAskShift = 0, gAskSeen = -1;
+		int gAskTop = 0, gAskRows = 0;	// the answer's first row shown, and its rows (as last drawn)
+		// a drag on the answer's text: it moves as far as the finger goes (the reader's way, settings_text.cpp)
+		float gAskDragY = -1;			// where the finger went down on the text (layout px; -1: not on it)
+		int gAskDragTop = 0;			// the first row then
+		bool gAskDragging = false;		// it has moved far enough to be a drag, not a tap
+		void askDrag(float ly);
+		std::string gAskPending;		// a question waiting for the game's screen
+		bool gAskPendingNew = false;	// (and whether it starts a new conversation)
+		double gAskShotAt = 0;			// when the screen was asked for (ms)
+		bool gAskShotWait = false;		// a question waits for the game's screen
+		long long gAskShotSince = 0;	// (ns, the card's clock: a screenshot newer than this is the one)
+		long long gAskShotSize = -1;	// its size at the last look (written out: the same twice)
+		std::string gAskShotFile, gAskShotDir;
+		std::set<std::string> gAskShotBefore;	// the pictures there before it was asked for (the new one is the game's)
+		int gAskTick = -1, gAskDown = -1;	// the seconds shown while it waits; the button under the finger
+		// pinned answers (hint.h's Pin): this game's, kept on the card to read again without asking (no Wi-Fi either)
+		std::string gAskPinDir;
+		std::vector<hint::Pin> gAskPins;
+		int gAskPin = -1, gAskPinPage = 0;	// the pin shown (gAsk 4); the list's page (gAsk 5)
+		int gAskPinnedGen = -1;			// the answer (its Status gen) pinned already
+		std::string gAskTopic;			// the conversation's first question as shown (a follow-up's pin is named after it)
+		void askPinAnswer();
+		std::string askAnswerText(const hint::Status& st) const;	// the answer and the sites it cites, as shown and pinned
+		bool askTile() const { return gTouch && gAskCfg.usable(); }
+		int gameTiles(int* ids) const;	// the tiles shown, in order: 0-4 RetroArch's, 5 Keys, 6 Ask
+		GameAction askQuestion(const std::string& q, bool fresh, const std::string& shown = "");
+		void askSend(const std::string& png);
+		bool askUpdate(double t);
+		GameAction gameAskTouch(float lx, float ly, bool down);
+		void gameAskFrame(const SPal& p);
 		double gFlashUntil = 0;
 		int gSeen = -1;						// the watch's generation last drawn
 		int awardsSeen = 0; bool wake = false;	// (gameWake)

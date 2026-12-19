@@ -19,6 +19,8 @@ SRC += src/settings_homesrv.cpp src/qr/qrcodegen.cpp src/get_list.cpp
 SRC += src/settings_servers.cpp src/nas.cpp src/sysfolders.cpp src/fetch/names.cpp src/fetch/jobfile.cpp src/fetch/servers.cpp
 # (the Achievements page: a game's list from RetroAchievements, the game identified with rcheevos' rhash)
 SRC += src/achievements.cpp src/settings_achievements.cpp
+# (Ask on the game panel: questions about the game to a language model with the player's own key, banana/hints.conf)
+SRC += src/hint.cpp
 PKGS = freetype2 libdrm zlib
 UI_COMMON_FLAGS = -Isrc -I$(RC)/include $(shell $(PKG_CONFIG) --cflags $(PKGS) 2>/dev/null)
 UI_LIBS = $(shell $(PKG_CONFIG) --libs $(PKGS))
@@ -75,6 +77,10 @@ SYNC_SRC = src/sync.cpp src/sync_core.cpp src/sync_romm.cpp src/save_adapt.cpp s
 SYNC_OBJ = $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(SYNC_SRC))
 banana-sync: $(SYNC_OBJ)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(SYNC_OBJ) -ldl
+
+# Ask for the emulators with menus of their own (BananaDS's): hint.h's questions, one a run (src/ask.cpp)
+banana-ask: src/ask.cpp src/hint.cpp src/hint.h src/json.cpp src/json.h
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ src/ask.cpp src/hint.cpp src/json.cpp -lpthread -ldl
 
 # Bshare (the shelf's tile): files to and from phones and computers with LocalSend, run by banana-ui while Receive
 # is on or its page is open (settings_bshare.cpp)
@@ -205,6 +211,10 @@ tests/playtime-test: tests/playtime-test.cpp src/playtime.h
 tests/away-test: tests/away-test.cpp src/away.h
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/away-test.cpp
 
+# Ask's requests and answers, and a conversation through libcurl against a stand-in server (dlopen()ed: libcurl.so.4)
+tests/hint-test: tests/hint-test.cpp src/hint.cpp src/hint.h src/json.cpp src/json.h
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/hint-test.cpp src/hint.cpp src/json.cpp -lpthread -ldl
+
 # a failed atomic commit's one retry (blocking, after a delay, with ALLOW_MODESET), its flags and its log lines
 # (tests/run.sh runs it)
 tests/kms-retry-test: tests/kms-retry-test.cpp src/kms_retry.h
@@ -239,6 +249,7 @@ install:
 	install -D -m 755 banana-sync $(DESTDIR)/usr/bin/banana-sync
 	install -D -m 755 banana-bshare $(DESTDIR)/usr/bin/banana-bshare
 	install -D -m 755 banana-fetch $(DESTDIR)/usr/bin/banana-fetch
+	install -D -m 755 banana-ask $(DESTDIR)/usr/bin/banana-ask
 	# (Bshare's tile on the shelf: its one entry, systems.conf's [bshare])
 	mkdir -p $(DESTDIR)/usr/share/banana/apps/bshare
 	touch $(DESTDIR)/usr/share/banana/apps/bshare/Bshare.app
@@ -258,7 +269,7 @@ install:
 clean:
 	rm -rf obj rc-obj
 	rm -f tests/kms-retry-test tests/sd2-race-test tests/arcade-tile-test tests/pico8-art-test tests/portmaster-art-test tests/sound-reload-test tests/paths-test tests/vault-test tests/gamesync-test tests/guide-test tests/textfile-test tests/json-test
-	rm -f banana-ui banana-leaseshim.so libasound_module_pcm_banana_eq.so banana-scrape banana-sync banana-bshare banana-fetch tests/pokemon-test tests/gamecomp-test tests/input-test tests/wav-test tests/eq-test tests/lang-raw-test tests/lang-test tests/complink-test tests/nds-pages-test tests/nds-rom-test tests/nds-rom-dump tests/nds-ram-test tests/nds-logic-test tests/nds-romfile-test tests/nds-townmap-test tests/gba-live-test tests/gba-pages-test tests/gba-rom-test tests/gba-items-gen tests/soft-base-test tests/gba-exp-test tests/gba-expitems-gen tests/gba-hidden-items tests/ach-test tests/boxart-pick-test tests/gbarun-test tests/settings-test tests/playtime-test tests/away-test
+	rm -f banana-ui banana-leaseshim.so libasound_module_pcm_banana_eq.so banana-ask banana-scrape banana-sync banana-bshare banana-fetch tests/hint-test tests/pokemon-test tests/gamecomp-test tests/input-test tests/wav-test tests/eq-test tests/lang-raw-test tests/lang-test tests/complink-test tests/nds-pages-test tests/nds-rom-test tests/nds-rom-dump tests/nds-ram-test tests/nds-logic-test tests/nds-romfile-test tests/nds-townmap-test tests/gba-live-test tests/gba-pages-test tests/gba-rom-test tests/gba-items-gen tests/soft-base-test tests/gba-exp-test tests/gba-expitems-gen tests/gba-hidden-items tests/ach-test tests/boxart-pick-test tests/gbarun-test tests/settings-test tests/playtime-test tests/away-test
 	rm -f tests/pbp-test
 	rm -f tests/colors-test
 
