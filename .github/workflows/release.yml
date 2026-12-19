@@ -135,10 +135,11 @@ jobs:
           name: banana-rgds-plus
           path: image
       # what the updater looks for: banana-<board>-<version>.update.tar and SHA256SUMS-<board>.txt
+      # (a regular release, not a pre-release: with Settings' Test versions off the updater skips those)
       - name: Release
         run: |
           V=$(cat VERSION); cd image
           P=banana-$BOARD-$V.update.tar; [ -f "$P" ] || { ls; echo "no $P"; exit 1; }
           sha256sum "$P" "banana-$BOARD.img.gz" > "SHA256SUMS-$BOARD.txt"; cat "SHA256SUMS-$BOARD.txt"
-          gh release create "v$V" --target "$GITHUB_SHA" --prerelease --title "$V (KClough's test build, RG DS Plus)" \
+          gh release create "v$V" --target "$GITHUB_SHA" --title "$V (KClough's test build, RG DS Plus)" \
             --notes-file ../docs/fork-release.md "$P" "banana-$BOARD.img.gz" "SHA256SUMS-$BOARD.txt"
