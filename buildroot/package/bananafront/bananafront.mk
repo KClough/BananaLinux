@@ -8,8 +8,9 @@
 # (the Commodore 64 / ZX Spectrum keyboard support and the on-screen keyboard are on BananaFront's
 #  feat/c64-zxspectrum branch, on top of e6b8e47: bump BANANAFRONT_VERSION to its commit when it lands upstream)
 # the BananaFront commit 0.5.1.1 was tested with: e6b8e47 (per-system Buttons + Swap A/B and X/Y + stick as d-pad, #151/#142; F hotkeys always on; on 654b40e: no shader = sharp CPU-nearest scaling, fast-forward with a shader at full speed; on 3f9a552: archives zlib cannot open unpacked with 7zz, KAN-146; on top of 47c7b85, F menu only as a tap, and e6cfc20, the GPU clock floor while a shader runs, KAN-144))
-BANANAFRONT_VERSION = 1e087ab262b0eacf093eb20a7061b620ce7d7e43
-BANANAFRONT_SITE = $(call github,Bananalinux,BananaFront,$(BANANAFRONT_VERSION))
+# (this fork's: 0.8.1's BananaFront, 1e087ab, with the accent colour (BananaFront#5); back to Bananalinux's once it is in)
+BANANAFRONT_VERSION = b093c99bc18140e40897dbcd6a90082124f1f5bd
+BANANAFRONT_SITE = $(call github,KClough,BananaFront,$(BANANAFRONT_VERSION))
 BANANAFRONT_LICENSE = GPL-3.0+, MIT (libretro.h, rcheevos, bcomp), public domain/MIT (stb)
 BANANAFRONT_LICENSE_FILES = LICENSE src/third_party/rcheevos/LICENSE
 BANANAFRONT_DEPENDENCIES = libdrm alsa-lib zlib

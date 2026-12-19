@@ -8,8 +8,10 @@
 #
 ################################################################################
 
-BANANADS_VERSION = b735f96b3acf8bfaba12004c7a7d53a3e95d5355
-BANANADS_SITE = https://github.com/Bananalinux/SuperDrastic.git
+# (this fork's: 0.8.1's BananaDS, b735f96b, with Ask in its menu (SuperDrastic#63) and the accent colour (#41); back to
+# Bananalinux's once both are in)
+BANANADS_VERSION = 28934a2f660663fa180707894ab7d7bd72de0a5b
+BANANADS_SITE = https://github.com/KClough/SuperDrastic.git
 BANANADS_SITE_METHOD = git
 BANANADS_SUBDIR = bananads
 BANANADS_LICENSE = GPL-3.0+
