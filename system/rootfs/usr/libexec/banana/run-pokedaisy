@@ -10,12 +10,12 @@
 # one stays dark, unless the release can use a second screen (two_screens, below).
 #   run-pokedaisy [app folder, or the tile's PokeDaisy.app]
 two_screens() { grep -q POCKET_SECOND_SCREEN "$1/pokedaisy-linux" 2>/dev/null; }
-# the image's own build, unless the folder given (the Store's) is a release with the second screen itself (a newer one)
-APP=/data/store/apps/pokedaisy
-[ -x /usr/lib/pokedaisy/pokedaisy-linux ] && APP=/usr/lib/pokedaisy
-if [ -n "$1" ] && [ -x "$1/pokedaisy-linux" ]; then
-    if [ $APP != /usr/lib/pokedaisy ] || two_screens "$1"; then APP=$1; fi
-fi
+# the image's own build, unless the Store's (the folder given, or where the Store puts it when the tile started this) is
+# a release with the second screen itself (a newer one, 1.7.2 on)
+STORE=/data/store/apps/pokedaisy
+[ -n "$1" ] && [ -x "$1/pokedaisy-linux" ] && STORE=$1
+APP=/usr/lib/pokedaisy
+if [ ! -x $APP/pokedaisy-linux ] || two_screens "$STORE"; then APP=$STORE; fi
 [ -x $APP/pokedaisy-linux ] || { echo "run-pokedaisy: no pokedaisy-linux in $APP" >&2; exit 1; }
 D=/data/apps/pokedaisy
 mkdir -p $D/roms $D/saves $D/states
@@ -29,10 +29,12 @@ export POCKET_MENU_COMBO=off
 # PokeDaisy reads SDL's buttons by place (an Xbox pad's: a = the bottom one), the pad's own SDL mapping names them by
 # the printed letters, so A quit the game list and B started a game (2026-11-18, PokeDaisy 1.6.1 on the Plus)
 export SDL_GAMECONTROLLERCONFIG="190000004b4800000111000000010000,retrogame_joypad,a:b0,b:b1,x:b3,y:b2,back:b8,guide:b10,start:b9,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,leftstick:b11,rightstick:b12,dpup:b13,dpdown:b14,dpleft:b15,dpright:b16,leftx:a0,lefty:a1,rightx:a2,righty:a3,platform:Linux,"
+# (/run/banana/sd2/roms is a file that names the second card's roms folder, as for run-port)
+S2=$(cat /run/banana/sd2/roms 2>/dev/null)
 R=
 for s in gba gb gbc nds; do
     [ -d /data/roms/$s ] && R="$R${R:+:}/data/roms/$s"
-    [ -d /run/banana/sd2/roms/$s ] && R="$R${R:+:}/run/banana/sd2/roms/$s"
+    [ -n "$S2" ] && [ -d "$S2/$s" ] && R="$R${R:+:}$S2/$s"
 done
 export POCKET_ROM_DIRS="$R"
 . /usr/libexec/banana/one-panel
