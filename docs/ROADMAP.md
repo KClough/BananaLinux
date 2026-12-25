@@ -66,6 +66,10 @@
 - [ ] EmulationStation as an alternative frontend
 - [x] Charging while switched off on the RG DS Plus (#34): it did charge; the gauge missed it until 0.5.0
 - [ ] Golden Sun: Dark Dawn's opening flyover at full speed in BananaDS
+- [ ] PokeDaisy out of the image, the Store's the only one: `buildroot/package/pokedaisy` (1.7.0 with a temporary patch),
+      its line in `buildroot/Config.in` and the three defconfigs, its `[pokedaisy]` system in `systems.conf` and
+      `run-pokedaisy`'s image copy and one-panel branch. `run-pokedaisy` itself stays: the Store's entry runs it. Saves
+      are in `/data/apps/pokedaisy` for both; who only has the image's copy has to install the Store's
 - [ ] Files' servers (banana-fetch): games from a NAS or a computer over SMB 2/3, SFTP and FTP/FTPS, into a folder
       guessed or chosen on either card, archives unpacked (zip, 7z, RAR); built and tested on the host
       (`ui/tests/fetch-test.sh`, the pages headless, real servers in Docker). Open: the units (Windows 11, Samba and
