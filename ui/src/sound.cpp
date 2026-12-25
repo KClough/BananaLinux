@@ -142,8 +142,10 @@ namespace banana
 		}
 		cv.notify_all();
 		if (!wait) return;
-		// wait until the device is closed
-		for (int i = 0; i < 100; i++)
+		// Wait until the device is closed: the sound still playing, its tail and the amplifiers' stop take up to ~1.3 s
+		// on the RG DS Plus. Given up on after 0.5 s, the game started into a busy device, and one that opens it only
+		// once (PokeDaisy) stayed silent. 3 s bounds a device that never closes.
+		for (int i = 0; i < 600; i++)
 		{
 			{
 				std::lock_guard<std::mutex> l(m);

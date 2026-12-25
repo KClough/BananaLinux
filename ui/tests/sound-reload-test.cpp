@@ -1,10 +1,12 @@
 // Exercise theme changes through Sound and ALSA's file/null plugins, without an audio device.
 #include "../src/sound.h"
 #include "../rnds/RndsUI.h"
+#include <alsa/asoundlib.h>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <fstream>
 #include <thread>
@@ -12,6 +14,27 @@
 #include <unistd.h>
 
 namespace rnds { ThemeFiles themeFiles; }
+
+// Sound's snd_pcm_close, taking closeMs longer: the RG DS Plus's amplifiers take ~0.7 s to stop
+// (the file plugin closes its slave through the same call: only the handle Sound opened counts)
+static std::atomic<int> closeMs{0};
+static std::atomic<snd_pcm_t*> device{nullptr};
+extern "C" int snd_pcm_open(snd_pcm_t** pcm, const char* name, snd_pcm_stream_t stream, int mode)
+{
+	static auto real = (decltype(&snd_pcm_open))dlsym(RTLD_NEXT, "snd_pcm_open");
+	int r = real(pcm, name, stream, mode);
+	if (r >= 0) device = *pcm;
+	return r;
+}
+extern "C" int snd_pcm_close(snd_pcm_t* pcm)
+{
+	static auto real = (decltype(&snd_pcm_close))dlsym(RTLD_NEXT, "snd_pcm_close");
+	if (pcm != device) return real(pcm);
+	std::this_thread::sleep_for(std::chrono::milliseconds(closeMs));
+	int r = real(pcm);
+	device = nullptr;
+	return r;
+}
 
 static void wav(const std::string& path, int16_t value)
 {
@@ -69,6 +92,13 @@ int main()
 		sound.reload(root);
 		sound.play("select");
 		if (!heard(fallback)) { fprintf(stderr, "FAIL fallback theme sound\n"); result = 1; }
+		// a game starts while its launch cue plays: the device is closed when release() returns, however slow the close
+		closeMs = 700;
+		sound.play("select", true);
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		if (!device) { fprintf(stderr, "FAIL the launch cue doesn't play\n"); result = 1; }
+		sound.release();
+		if (device) { fprintf(stderr, "FAIL release() returned with the device still open\n"); result = 1; }
 	}
 	done = true;
 	reader.join();
