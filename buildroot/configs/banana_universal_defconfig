@@ -120,6 +120,8 @@ BR2_PACKAGE_WPA_SUPPLICANT=y
 BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y
 BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
 BR2_PACKAGE_WPA_SUPPLICANT_AUTOSCAN=y
+# iw: wifi-busy turns power saving off while File sharing and Bshare move files (#535)
+BR2_PACKAGE_IW=y
 BR2_PACKAGE_KSMBD_TOOLS=y
 # Bluetooth (Settings > Network > Bluetooth, usr/libexec/banana/bluetooth): BlueZ's bluetoothd with its input plugins
 # for controllers (classic HID, and HoG for Bluetooth LE pads), bluetoothctl to drive it, and bluez-alsa for

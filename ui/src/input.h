@@ -25,6 +25,21 @@ namespace banana
 	// to the other side, the other direction
 	int stickStep(int dir, int v, int half);
 
+	// a touch that brings a dimmed panel back does only that (#519): what it fell on, unseen, is not pressed. The whole
+	// gesture is taken, its moves and its lift too; each new touch decides again, so a lift that never came can't stick
+	struct WakeTouch
+	{
+		bool taken = false;
+		// woke: this event brought the panel back. true: the event is the wake's, not the page's
+		bool take(InputEvent::Type t, bool woke)
+		{
+			if (t == InputEvent::TOUCH_DOWN) taken = woke;
+			const bool r = taken;
+			if (t == InputEvent::TOUCH_UP) taken = false;
+			return r;
+		}
+	};
+
 	class Input
 	{
 	public:

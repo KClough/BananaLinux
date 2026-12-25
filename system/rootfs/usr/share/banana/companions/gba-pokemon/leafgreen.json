@@ -826,6 +826,11 @@
     "class": "RIVAL",
     "ace_level": 53
    },
+   "trainer_ids": [
+    435,
+    436,
+    437
+   ],
    "done_when": "later",
    "opens": [
     "route-22",
@@ -850,6 +855,9 @@
     "class": "ELITE FOUR",
     "ace_level": 54
    },
+   "trainer_ids": [
+    410
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Dewgong 52, Cloyster 51, Slowbro 52, Jynx and Lapras 54. Electric, Fighting, Rock and Steel moves; Lapras is tough, so save an Electric attack.",
@@ -869,6 +877,9 @@
     "class": "ELITE FOUR",
     "ace_level": 56
    },
+   "trainer_ids": [
+    411
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Two Onix (51, 54), Hitmonchan and Hitmonlee 53, Machamp 56. Water or Grass for the Onix, Psychic and Flying for the rest.",
@@ -888,6 +899,9 @@
     "class": "ELITE FOUR",
     "ace_level": 58
    },
+   "trainer_ids": [
+    412
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Gengar 54 and 58, Golbat 54, Haunter 53, Arbok 56. Psychic and Ground moves (but Gengar has Levitate); Ghost and Dark hit the Gengar line too.",
@@ -907,6 +921,9 @@
     "class": "ELITE FOUR",
     "ace_level": 60
    },
+   "trainer_ids": [
+    413
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Gyarados 56, two Dragonair 54, Aerodactyl 58, Dragonite 60. Ice moves (four times on Dragonite), Electric for Gyarados, Rock or Water for Aerodactyl.",
@@ -925,7 +942,7 @@
     "class": "CHAMPION",
     "ace_level": 63
    },
-   "done_when": "later",
+   "done_when": "champion",
    "opens": [],
    "tips": "Pidgeot 59, Alakazam 57, Rhydon 59, two of Gyarados/Arcanine/Exeggutor, and the starter's final form at 63. Cover Rock, Electric, Water and Ice; Alakazam is fast but frail.",
    "quality": "reference-only",

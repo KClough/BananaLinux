@@ -2,8 +2,10 @@
 # Nintendo 3DS (the shelf): Pocket Native (github.com/whovian64/pocket-native, MIT), 3DS games recompiled ahead of time
 # on a PC into native programs, no emulation of the CPU. Pocket Native's kit (on a PC) turns the user's own game dump
 # into a "Pocket Native" folder: one <game>.sh per game, and pocket-native/ with the program and games/<title id>/
-# (title.so = the recompiled code, game.3ds, data/ = saves, settings, shader list). That folder is copied as it is into
-# roms/3ds; the shelf lists its <game>.sh (banana-ui does not look inside pocket-native/).
+# (title.so = the recompiled code, game.3ds, data/ = saves, settings, shader list). From Pocket Native 0.7.0 the folder
+# holds engine/ (the program, none in a build made with "Build games only"), games/<title id>/ (the build),
+# roms/<title id>.3ds, saves/<title id>/ and config/, and the scripts in engine/ have no .sh. That folder is copied as it
+# is into roms/3ds; the shelf lists its <game>.sh (banana-ui does not look inside pocket-native/).
 # The program that runs is BananaOS's: the Store's update of it (/data/store/apps/pocketnative), else the one the
 # image came with (/usr/share/pocket-native), built for BananaOS. A game the kit built for a newer interface than that
 # program reads (its log says "built for version N of the interface") is started again with the program from the
@@ -11,13 +13,36 @@
 #   run-3ds <roms/3ds/Pocket Native/game.sh>
 L=$1
 [ -f "$L" ] || { echo "run-3ds: no $L" >&2; exit 1; }
-# the launcher the kit wrote: exec "$(dirname "$0")/pocket-native/run.sh" <title id>
+F=$(cd "$(dirname "$L")" && pwd)
+# the launcher the kit wrote up to 0.6: exec "$(dirname "$0")/pocket-native/run.sh" <title id>
 ID=$(sed -n 's/.*pocket-native\/run\.sh"* *\([0-9A-Fa-f]\{16\}\).*/\1/p' "$L" | head -n 1)
-K=$(cd "$(dirname "$L")" && pwd)/pocket-native
-G=$K/games/$ID
+K=$F/pocket-native H=
+G=$K/games/$ID ROM=$K/games/$ID/game.3ds D=$K/games/$ID/data C=$K/config
+if [ -z "$ID" ]; then
+    # from 0.7.0: exec "$d/engine/run" <title id>, $d the launcher's folder or the "Pocket Native" folder in it where
+    # only the launchers were moved up. A card with engine/run starts that, as below: it also moves a card from before
+    # 0.7.0 into the new folders. A "Build games only" build has no engine/, and BananaOS's program plays it here
+    ID=$(sed -n -e 's/.*engine\/run"* *\([0-9A-Fa-f]\{16\}\).*/\1/p' -e 's/.*engine\/run"* *\(download-play\).*/\1/p' "$L" | head -n 1)
+    H=$F; [ -d "$H/games" ] || H="$F/Pocket Native"
+    K=$H/engine G=$H/games/$ID ROM=$H/roms/$ID.3ds D=$H/saves/$ID C=$H/config
+    # Download Play has no game of its own: its folder holds the games it takes in
+    [ "$ID" = download-play ] && ROM=$G
+    [ -f "$K/run" ] && ID=
+fi
+W=$G/title.so; [ "$ID" = download-play ] && W=$G
+MEM=$(sed -n 's/^MemTotal: *\([0-9]*\).*/\1/p' /proc/meminfo)
+# Keep the allocator settings local to Pocket Native, including 0.7 kits
+# that dispatch through engine/run before the legacy launcher setup.
+# Fixed thresholds trade glibc's adaptive sizing for earlier heap release.
+if [ "${MEM:-0}" -gt 0 ] && [ "$MEM" -lt 2000000 ] &&
+    { { [ -n "$ID" ] && [ -e "$W" ]; } || [ -f "$K/run" ] || [ -f "$F/engine/run" ]; }; then
+    export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+    export MALLOC_MMAP_THRESHOLD_="${MALLOC_MMAP_THRESHOLD_:-131072}"
+    export MALLOC_TRIM_THRESHOLD_="${MALLOC_TRIM_THRESHOLD_:-131072}"
+fi
 # a launcher this doesn't read, or a game not where it says: started as the ports folder starts it, the kit's own
 # launcher as it is (a kit's game that ran from ports but not from the shelf, 0.6.0)
-if [ -z "$ID" ] || [ ! -f "$G/title.so" ]; then
+if [ -z "$ID" ] || [ ! -e "$W" ]; then
     echo "run-3ds: $L ${ID:+(game $ID not in $K/games) }started as the kit wrote it" >&2
     command -v bash >/dev/null && exec bash "$L"
     exec sh "$L"
@@ -25,21 +50,31 @@ fi
 R=/data/store/apps/pocketnative
 [ -x "$R/pocket-native" ] || R=/usr/share/pocket-native
 [ -x "$R/pocket-native" ] || R=$K
-mkdir -p "$G/data" "$K/config"
+if [ -n "$H" ]; then
+    # a card from before 0.7.0 with no engine/run to move it: the game's saves, mods, cheats and texture pack from its
+    # old folder to where 0.7.0 reads them, as Pocket Native's scripts/device/migrate.sh does; nothing there is written over
+    O=$H/pocket-native/games/$ID; [ -d "$O" ] || O=$F/pocket-native/games/$ID
+    move() { [ -e "$O/$1" ] && [ ! -e "$H/$2" ] && mkdir -p "$(dirname "$H/$2")" && mv "$O/$1" "$H/$2" && echo "run-3ds: moved $O/$1 to $H/$2" >&2; }
+    move data/textures "textures/$ID"; move data "saves/$ID"; move cheats.txt "saves/$ID/cheats.txt"
+    move mods "mods/$ID"; move "cheats/$ID.txt" "cheats/$ID.txt"
+    # and what all games share, the settings in config/ among it, before config/ is made anew below
+    for O in "$H/pocket-native" "$F/pocket-native"; do move config config; move amiibo amiibo; move filters filters; done
+    # 0.7.0's program finds mods, cheats and texture packs from the Pocket Native folder
+    export ZAKURO_ROOT="$H"
+fi
+mkdir -p "$D" "$C"
 export HOME=/data/home XDG_RUNTIME_DIR=/run TERM=linux
-export ZAKURO_FAST=1 ZAKURO_KMS=1 ZAKURO_DATA="$G/data" ZAKURO_RECOMPILED="$G/title.so"
-export ZAKURO_SHADER_MANIFEST="$G/data/shaders.txt" ZAKURO_VERTEX_LIST="$G/vertex/vertex.txt"
-export POCKET_NATIVE_CONFIG="$K/config"
+export ZAKURO_FAST=1 ZAKURO_KMS=1
+export POCKET_NATIVE_CONFIG="$C"
 # the panels: the top is BANANA_TOP (DSI-2 on both handhelds), the bottom's touch screen is the Goodix on fe5e0000
 export ZAKURO_KMS_TOP=${BANANA_TOP:-DSI-2}
 # Mesa's compiled shaders on the card: a cold start compiled for 95 s, 1.6 s with them kept (2026-10-21, Plus)
 export MESA_SHADER_CACHE_DIR=/data/cache/pocket-native/mesa MESA_SHADER_CACHE_MAX_SIZE=512M
 mkdir -p $MESA_SHADER_CACHE_DIR
-[ -f "$G/data/drops.txt" ] && export ZAKURO_DROP_DRAWS="$(cat "$G/data/drops.txt")"
+[ -f "$D/drops.txt" ] && export ZAKURO_DROP_DRAWS="$(cat "$D/drops.txt")"
 # the kit's "Precache shaders" list (vertex/precache.txt) builds every listed shader at the first start: on the Plus's
 # 1 GB, Pokémon X's 1437 filled the memory after ~220 and the handheld froze until a restart (2026-11-28). Set aside
 # (renamed, not deleted), the shaders build as the game draws them, as without that box ticked
-MEM=$(sed -n 's/^MemTotal: *\([0-9]*\).*/\1/p' /proc/meminfo)
 if [ -f "$G/vertex/precache.txt" ] && [ "${MEM:-0}" -lt 2000000 ] && [ -z "$POCKET_NATIVE_PRECACHE" ]; then
     mv -f "$G/vertex/precache.txt" "$G/vertex/precache.txt.off" &&
         echo "run-3ds: the precache list set aside (precache.txt.off): too many shaders at once for ${MEM} kB" >&2
@@ -52,8 +87,9 @@ play() {
     PW="$1/power.sh"; [ -x "$PW" ] || PW=/usr/share/pocket-native/power.sh; [ -x "$PW" ] || PW="$K/power.sh"
     if [ -d "$T" ]; then export POCKET_NATIVE_TITLES="$T"; else unset POCKET_NATIVE_TITLES; fi
     if [ -x "$PW" ]; then export POCKET_NATIVE_POWER="$PW"; else unset POCKET_NATIVE_POWER; fi
+    export ZAKURO_DATA="$D" ZAKURO_RECOMPILED="$G/title.so" ZAKURO_SHADER_MANIFEST="$D/shaders.txt" ZAKURO_VERTEX_LIST="$G/vertex/vertex.txt"
     cd "$G" || return 1
-    "$1/pocket-native" "$G/game.3ds" > "$G/data/log.txt" 2>&1 &
+    "$1/pocket-native" "$ROM" > "$D/log.txt" 2>&1 &
     P=$!
     trap 'Q=1; kill -TERM $P 2>/dev/null' TERM INT HUP
     # a game built for a newer interface than this program reads doesn't stop it: the log says so within the first
@@ -62,7 +98,7 @@ play() {
     if [ "$1" != "$K" ] && [ -x "$K/pocket-native" ]; then
         n=0
         while [ $n -lt 10 ] && kill -0 $P 2>/dev/null; do
-            grep -q "of the interface" "$G/data/log.txt" 2>/dev/null && { kill -TERM $P 2>/dev/null; break; }
+            grep -q "of the interface" "$D/log.txt" 2>/dev/null && { kill -TERM $P 2>/dev/null; break; }
             sleep 1; n=$((n + 1))
         done
     fi
@@ -83,16 +119,24 @@ while true; do
     [ -n "$Q" ] && break
     # the game's menu Reset asks for a new start (status 3)
     [ $S -eq 3 ] && continue
+    # 0.7.0's Download Play took in a game (status 4, its title id in next): it plays from its own folders
+    if [ $S -eq 4 ] && [ -n "$H" ] && [ -f "$G/next" ]; then
+        N=$(cat "$G/next"); rm -f "$G/next"
+        case $N in 00040001*) G=$H/games/download-play/$N ;; *) G=$H/games/$N ;; esac
+        ROM=$H/roms/$N.3ds D=$H/saves/$N
+        mkdir -p "$D"
+        continue
+    fi
     # BananaOS's program didn't take the game (built for a newer interface than it reads, stopped above, or gone
     # within 10 s of the start): once more with the program from the kit's own folder, the one the kit built the game with
-    if [ $S -ne 0 ] && [ "$R" != "$K" ] && [ -x "$K/pocket-native" ] && { grep -q "of the interface" "$G/data/log.txt" 2>/dev/null ||
+    if [ $S -ne 0 ] && [ "$R" != "$K" ] && [ -x "$K/pocket-native" ] && { grep -q "of the interface" "$D/log.txt" 2>/dev/null ||
         [ $(( $(cut -d. -f1 /proc/uptime) - T0 )) -lt 10 ]; }; then
-        cp -f "$G/data/log.txt" "$G/data/log-builtin.txt" 2>/dev/null
+        cp -f "$D/log.txt" "$D/log-builtin.txt" 2>/dev/null
         echo "run-3ds: $R's program stopped ($S) at the start, with the kit's own" >&2
         R=$K; continue
     fi
     break
 done
 [ -x "$PW" ] && "$PW" normal >/dev/null 2>&1
-[ $S -ne 0 ] && echo "exit status $S" >> "$G/data/log.txt"
+[ $S -ne 0 ] && echo "exit status $S" >> "$D/log.txt"
 exit $S

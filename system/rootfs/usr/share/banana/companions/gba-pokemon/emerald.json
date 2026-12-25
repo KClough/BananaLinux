@@ -457,6 +457,9 @@
     "name": "WALLY",
     "ace_level": 16
    },
+   "trainer_ids": [
+    656
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Wally wants to prove himself with his Ralts (Level 16) at the gym door. Any of your Pokémon wins; after this Wally moves to Verdanturf.",
@@ -851,6 +854,9 @@
     "name": "WALLY",
     "ace_level": 45
    },
+   "trainer_ids": [
+    519
+   ],
    "done_when": "later",
    "opens": [
     "ever-grande-city",
@@ -873,6 +879,9 @@
     "class": "ELITE FOUR",
     "ace_level": 49
    },
+   "trainer_ids": [
+    261
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Dark types up to Absol 49 (Mightyena, Shiftry, Cacturne, Crawdaunt). Fighting and Bug moves; Shiftry and Cacturne fear Fire, Ice and Flying.",
@@ -892,6 +901,9 @@
     "class": "ELITE FOUR",
     "ace_level": 51
    },
+   "trainer_ids": [
+    262
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Ghosts: two Dusclops, two Banette, Sableye. Dark and Ghost moves work; Normal and Fighting don't touch them. Sableye has no weakness in Gen III.",
@@ -911,6 +923,9 @@
     "class": "ELITE FOUR",
     "ace_level": 53
    },
+   "trainer_ids": [
+    263
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Ice: Glalie and Sealeo twice, Walrein 53. Fire, Fighting, Rock, Steel and Electric (for Sealeo/Walrein) moves. Hail chips your team.",
@@ -930,6 +945,9 @@
     "class": "ELITE FOUR",
     "ace_level": 55
    },
+   "trainer_ids": [
+    264
+   ],
    "done_when": "later",
    "opens": [],
    "tips": "Dragons: Shelgon, Altaria, Kingdra, Flygon, Salamence 55. Ice moves are four times as strong on Altaria, Flygon and Salamence.",
@@ -949,7 +967,7 @@
     "class": "CHAMPION",
     "ace_level": 58
    },
-   "done_when": "later",
+   "done_when": "champion",
    "opens": [],
    "tips": "Six Pokémon: Wailord 57, Tentacruel 55, Ludicolo 56, Whiscash 56, Gyarados 56 and Milotic 58. Electric and Grass moves cover nearly all of it; Ludicolo needs Flying, Poison or Bug.",
    "quality": "reference-only",

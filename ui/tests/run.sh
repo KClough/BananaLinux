@@ -86,6 +86,8 @@ make -s -C "$HERE" tests/ach-test >/dev/null && "$HERE/tests/ach-test" "$OUT" 2>
 # the left stick as a d-pad: its deadzone and hysteresis
 make -s -C "$HERE" banana-scrape >/dev/null && sh "$HERE/tests/scrape-test.sh" "$HERE/banana-scrape" "$OUT" 2> "$OUT/scrape-test.log" || { echo "FAIL banana-scrape: $(grep FAIL "$OUT/scrape-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/boxart-pick-test >/dev/null && "$HERE/tests/boxart-pick-test" "$OUT" 2> "$OUT/boxart-pick-test.log" || { echo "FAIL which box art each screen shows: $(grep FAIL "$OUT/boxart-pick-test.log" | head -3)"; fail=1; }
+# the systems artworks are fetched for: every one with games in the image's systems.conf (#589: not the Dreamcast)
+make -s -C "$HERE" tests/artsystems-test >/dev/null && "$HERE/tests/artsystems-test" "$HERE/../system/rootfs/etc/banana/systems.conf" 2> "$OUT/artsystems-test.log" || { echo "FAIL the systems artworks are fetched for: $(grep FAIL "$OUT/artsystems-test.log" | head -3)"; fail=1; }
 # a PBP's own name from its PARAM.SFO: EBOOT.PBP matched by its TITLE, malformed ones by their file's name
 make -s -C "$HERE" tests/pbp-test >/dev/null && "$HERE/tests/pbp-test" "$OUT" 2> "$OUT/pbp-test.log" || { echo "FAIL a PBP's own name: $(grep FAIL "$OUT/pbp-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/input-test >/dev/null && "$HERE/tests/input-test" 2> "$OUT/input-test.log" || { echo "FAIL the stick: $(grep FAIL "$OUT/input-test.log" | head -3)"; fail=1; }
@@ -162,6 +164,8 @@ make -s -C "$HERE" tests/sd2-race-test >/dev/null && "$HERE/tests/sd2-race-test"
 make -s -C "$HERE" tests/pico8-art-test >/dev/null && "$HERE/tests/pico8-art-test" "$OUT" 2> "$OUT/pico8-art-test.log" || { echo "FAIL PICO-8 cart artwork: $(grep FAIL "$OUT/pico8-art-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/portmaster-art-test >/dev/null && "$HERE/tests/portmaster-art-test" 2> "$OUT/portmaster-art-test.log" || { echo "FAIL PortMaster artwork: $(grep FAIL "$OUT/portmaster-art-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/arcade-tile-test >/dev/null && "$HERE/tests/arcade-tile-test" "$OUT" 2> "$OUT/arcade-tile-test.log" || { echo "FAIL the Arcade tile: $(grep FAIL "$OUT/arcade-tile-test.log" | head -3)"; fail=1; }
+make -s -C "$HERE" tests/collection-fav-test >/dev/null && "$HERE/tests/collection-fav-test" "$OUT" 2> "$OUT/collection-fav-test.log" || { echo "FAIL Y on the home row: $(grep FAIL "$OUT/collection-fav-test.log" | head -3)"; fail=1; }
+make -s -C "$HERE" tests/offrow-test >/dev/null && "$HERE/tests/offrow-test" "$OUT" 2> "$OUT/offrow-test.log" || { echo "FAIL Open RetroArch with RetroArch hidden: $(grep FAIL "$OUT/offrow-test.log" | head -3)"; fail=1; }
 # the save sync's blank saves, vault and journal
 make -s -C "$HERE" tests/vault-test >/dev/null && rm -rf "$OUT/vault-card" && "$HERE/tests/vault-test" "$OUT/vault-card" 2> "$OUT/vault-test.log" || { echo "FAIL the save sync's vault: $(grep FAIL "$OUT/vault-test.log" | head -3)"; fail=1; }
 make -s -C "$HERE" tests/gamesync-test >/dev/null && "$HERE/tests/gamesync-test" "$OUT/gamesync" 2> "$OUT/gamesync-test.log" || { echo "FAIL the sync around a game: $(grep FAIL "$OUT/gamesync-test.log" | head -3)"; fail=1; }

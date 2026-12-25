@@ -599,6 +599,20 @@ check "$(grep -cE '^[0-9a-f]{32}$' "$T/mid/card") $(cmp -s "$T/mid/card" "$T/mid
 printf '%s' "$id1" > "$T/mid/card"; rm -f "$T/mid/run"; machine_id "$T/mid/card" "$T/mid/run"
 check "$(cat "$T/mid/card") $(cat "$T/mid/run" 2>/dev/null)" "$id1 $id1" "an id without its line end is that id still"
 
+echo "rcS: the clock never starts earlier than the system's build"
+fn "$R/system/rootfs/etc/init.d/rcS" clock_floor
+# a stand-in date: NOW is the clock, and date -s @N sets it
+date() { case $1 in +%s) echo "$NOW";; -s) NOW=${2#@};; esac; }
+echo 1765000000 > "$T/built"
+NOW=0; clock_floor "$T/built"; check "$NOW" "1765000000" "a clock chip that lost its time (1970): the build's time"
+NOW=1700000000; clock_floor "$T/built"; check "$NOW" "1765000000" "a clock years behind the build: the build's time"
+NOW=1800000000; clock_floor "$T/built"; check "$NOW" "1800000000" "a clock after the build: left alone"
+NOW=0; clock_floor "$T/no-built"; check "$NOW" "0" "no built file (an older image): left alone"
+: > "$T/built"; NOW=0; clock_floor "$T/built"; check "$NOW" "0" "an empty built file: left alone"
+echo invalid > "$T/built"; NOW=0; clock_floor "$T/built"; check "$NOW" "0" "a malformed time is ignored"
+NOW=1765000000; echo 1765000000 > "$T/built"; clock_floor "$T/built"; check "$NOW" "1765000000" "the build's time is current"
+unset -f date
+
 echo "ra-secrets: RetroAchievements' login leaves retroarch.cfg only once accounts.conf has it on the card"
 RS=$T/ras; mkdir -p "$RS/retroarch" "$RS/banana" "$RS/bin"
 sed -e "s|/data/retroarch/|$RS/retroarch/|g" -e "s|/data/banana/|$RS/banana/|g" -e "s|/usr/libexec/banana/|$RS/libexec/|g" \
@@ -1018,6 +1032,15 @@ RA_SET='state_slot = "-1"' RA_CUT=1 rr snes snes9x Mario.sfc >/dev/null
 check "$(rr snes snes9x Mario.sfc | cut -d' ' -f2)" "5" "a slot picked in RetroArch since is the one put back"
 rm -f "$RR/data/retroarch/.banana-state-slot"; sed -i 's/^state_slot = .*/state_slot = "-1"/' "$RR/data/retroarch/retroarch.cfg"
 check "$(rr snes snes9x Mario.sfc | cut -d' ' -f2)" "0" "a card left at -1 before this (no slot kept): 0, RetroArch's first"
+echo "run-retroarch: a retroarch.cfg without the panel and menu keys gets Banana's (#593)"
+# the card's file as #593's: written by another program, no video_monitor_index, context, fullscreen or menu driver
+printf 'video_driver = "gl"\naudio_driver = "alsa"\ninput_driver = "udev"\nconfig_save_on_exit = "false"\n' > "$RR/data/retroarch/retroarch.cfg"
+rr snes snes9x Mario.sfc >/dev/null
+check "$(rcfg video_monitor_index) $(rcfg video_context_driver) $(rcfg video_fullscreen) $(rcfg menu_driver)" "2 kms true rgui" "the top panel through KMS, fullscreen, RGUI"
+check "$(grep -c '^video_monitor_index = ' "$RR/data/retroarch/retroarch.cfg")" "1" "one line for it"
+sed -i 's/^video_monitor_index = .*/video_monitor_index = "1"/; s/^menu_driver = .*/menu_driver = "ozone"/' "$RR/data/retroarch/retroarch.cfg"
+rr snes snes9x Mario.sfc >/dev/null
+check "$(rcfg video_monitor_index) $(rcfg menu_driver)" "1 ozone" "the user's bottom panel and menu kept"
 echo "run-ps1: three swapchain images for PCSX-ReARMed (R111); the two the other systems get stay"
 # run-ps1 with its paths in a made-up root; run-retroarch is a stand-in that says it was handed over to
 P1="$T/ps1"; mkdir -p "$P1/lib" "$P1/bin" "$P1/root/config/PCSX-ReARMed" "$P1/root/config/Snes9x"
@@ -1147,6 +1170,33 @@ check "$(grep -c "$P3" "$P3/run-3ds")" "9" "(the test's copy of run-3ds has the 
 r3() { rm -f "$P3/ran"; sh "$P3/run-3ds" "$1" >/dev/null 2>&1; echo "$?:$(tr '\n' ' ' < "$P3/ran" 2>/dev/null)"; }
 printf '#!/bin/sh\nexec "$(dirname "$0")/pocket-native/run.sh" %s\n' "$ID3" > "$K3/Game.sh"
 check "$(r3 "$K3/Game.sh")" "0:builtin " "the kit's launcher: BananaOS's program, as before"
+# Test both layouts with a synthetic memory size, independent of the test host.
+(
+    unset MALLOC_ARENA_MAX MALLOC_MMAP_THRESHOLD_ MALLOC_TRIM_THRESHOLD_ GLIBC_TUNABLES
+    sed "s|/proc/meminfo|$P3/meminfo|g" "$P3/run-3ds" > "$P3/allocator"
+    mkdir -p "$K3/engine"
+    printf '#!/bin/sh\necho "$MALLOC_ARENA_MAX/$MALLOC_MMAP_THRESHOLD_/$MALLOC_TRIM_THRESHOLD_/$GLIBC_TUNABLES" > "%s/alloc"\n' "$P3" > "$K3/engine/run"
+    printf '#!/bin/sh\nexec sh "$(dirname "$0")/engine/run"\n' > "$K3/New.sh"
+    cp "$K3/engine/run" "$P3/probe"
+    chmod +x "$P3/probe"
+    mkdir -p "$P3/alloc-bin"
+    cp "$P3/probe" "$P3/alloc-bin/pocket-native"
+    sed "s|$P3/builtin|$P3/alloc-bin|g" "$P3/allocator" > "$P3/test-launch"
+    alloc3() {
+        printf 'MemTotal: %s kB\n' "$1" > "$P3/meminfo"
+        : > "$P3/alloc"
+        sh "$P3/test-launch" "$K3/$2.sh" >/dev/null 2>&1
+        cat "$P3/alloc"
+    }
+    [ "$(alloc3 1004968 Game)" = "2/131072/131072/" ] || exit 1
+    [ "$(alloc3 1004968 New)" = "2/131072/131072/" ] || exit 1
+    [ "$(alloc3 2000000 New)" = "///" ] || exit 1
+    [ "$(alloc3 0 New)" = "///" ] || exit 1
+    export MALLOC_ARENA_MAX=3 MALLOC_TRIM_THRESHOLD_=65536 MALLOC_MMAP_THRESHOLD_=262144 GLIBC_TUNABLES=glibc.malloc.arena_max=4
+    [ "$(alloc3 1004968 Game)" = "3/262144/65536/glibc.malloc.arena_max=4" ] || exit 1
+    [ "$(alloc3 1004968 New)" = "3/262144/65536/glibc.malloc.arena_max=4" ] || exit 1
+)
+check "$?" "0" "Pocket Native allocator defaults, memory boundary and inherited settings"
 # upstream Store binary (no titles/ or power.sh in store dir): falls back to kit's titles/ and built-in power.sh
 mkdir -p "$P3/store" "$K3/pocket-native/titles"
 printf '#!/bin/sh\necho "store|$POCKET_NATIVE_TITLES|$POCKET_NATIVE_POWER" >> "%s/ran"; exit 0\n' "$P3" > "$P3/store/pocket-native"
@@ -1170,6 +1220,32 @@ printf '#!/bin/sh\necho launcher >> "%s/ran"\n' "$P3" > "$K3/Other.sh"
 check "$(r3 "$K3/Other.sh")" "0:launcher " "a launcher run-3ds doesn't read: run as the kit wrote it, as the ports folder does"
 printf '#!/bin/sh\necho launcher >> "%s/ran"\nexec "$(dirname "$0")/pocket-native/run.sh" 0004000000099900\n' "$P3" > "$K3/Gone.sh"
 check "$(r3 "$K3/Gone.sh" | cut -d: -f2)" "launcher " "a game not in the kit's games folder: its launcher as it is too"
+
+echo "run-3ds: Pocket Native 0.7.0's folders, and a build made with Build games only (no program on the card)"
+N3="$P3/roms7/Pocket Native"; ID7=0004000000030800; DP7=0004000100030800
+mkdir -p "$P3/store" "$N3/engine" "$N3/games/$ID7" "$N3/roms" "$N3/games/download-play/$DP7"
+: > "$N3/games/$ID7/title.so"; : > "$N3/roms/$ID7.3ds"; : > "$N3/games/download-play/$DP7/title.so"; : > "$N3/roms/$DP7.3ds"
+# the Store's program as a stand-in that says what it was given; with DLP_CHILD, Download Play takes in that game once
+printf '#!/bin/sh\necho "$1|$ZAKURO_ROOT|$ZAKURO_DATA|$ZAKURO_RECOMPILED" >> "%s/ran"\n[ -n "$DLP_CHILD" ] && [ ! -f "%s/took" ] && { : > "%s/took"; echo "$DLP_CHILD" > next; exit 4; }\nexit 0\n' "$P3" "$P3" "$P3" > "$P3/store/pocket-native"
+printf '#!/bin/sh\necho "engine $1" >> "%s/ran"\n' "$P3" > "$N3/engine/run"
+chmod +x "$P3/store/pocket-native" "$N3/engine/run"
+l7() { printf '#!/bin/bash\nd="$(dirname "$0")"; [ -f "$d/engine/run" ] || d="$d/Pocket Native"\nexec "$d/engine/run" %s\n' "$1"; }
+l7 "$ID7" > "$N3/Game.sh"; l7 download-play > "$N3/Download Play.sh"; l7 "$ID7" > "$P3/roms7/Up.sh"
+check "$(r3 "$N3/Game.sh")" "0:engine $ID7 " "a 0.7.0 launcher with engine/run on the card: that, as the kit wrote it"
+rm -rf "$N3/engine"
+# the build copied over a card from before 0.7.0: the game's save, mod and cheats still in its old folder
+O7="$N3/pocket-native/games/$ID7"; mkdir -p "$O7/data/user" "$O7/mods/m" "$O7/cheats"
+echo old > "$O7/data/user/save"; : > "$O7/mods/m/x"; : > "$O7/cheats/$ID7.txt"
+for d in config amiibo filters; do mkdir -p "$N3/pocket-native/$d"; echo "old $d" > "$N3/pocket-native/$d/x"; done
+check "$(r3 "$N3/Game.sh")" "0:$N3/roms/$ID7.3ds|$N3|$N3/saves/$ID7|$N3/games/$ID7/title.so " "no engine/ (Build games only): BananaOS's program plays it from games/, roms/ and saves/"
+check "$(cat "$N3/saves/$ID7/user/save") $(ls "$N3/mods/$ID7") $(ls "$N3/cheats")" "old m $ID7.txt" "... the save, mod and cheats from the card's old folder moved to where 0.7.0 reads them"
+check "$(cat "$N3/config/x" "$N3/amiibo/x" "$N3/filters/x" 2>&1 | tr '\n' ' ')" "old config old amiibo old filters " "... and the settings, amiibo and filters all games share"
+mkdir -p "$O7/data/user"; echo other > "$O7/data/user/save"; r3 "$N3/Game.sh" >/dev/null
+check "$(cat "$N3/saves/$ID7/user/save") $(cat "$O7/data/user/save")" "old other" "... a save already in saves/ is never written over: the old one stays where it was"
+check "$(r3 "$P3/roms7/Up.sh" | cut -d'|' -f2)" "$N3" "launchers moved up beside the Pocket Native folder: the folder found from them"
+check "$(DLP_CHILD=$DP7 r3 "$N3/Download Play.sh")" "0:$N3/games/download-play|$N3|$N3/saves/download-play|$N3/games/download-play/title.so $N3/roms/$DP7.3ds|$N3|$N3/saves/$DP7|$N3/games/download-play/$DP7/title.so " "Download Play with no engine/: the game it takes in plays from its own folders"
+check "$(r3 "$K3/Game.sh" | cut -d'|' -f1)" "0:$K3/pocket-native/games/$ID3/game.3ds" "a launcher from before 0.7.0: as before, its game.3ds and data/ in pocket-native/games/"
+rm -rf "$P3/store" "$P3/roms7" "$P3/took"
 
 echo "run-store-app: an app that ends with Mali's driver loaded gets Panfrost back for the menu (EasyPSP, 0.6.0)"
 SA=$T/sapp; mkdir -p "$SA/bin" "$SA/mod" "$SA/app"

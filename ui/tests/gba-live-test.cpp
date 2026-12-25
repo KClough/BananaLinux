@@ -33,7 +33,7 @@ int main()
 	m.moves[0] = 1; m.pp[0] = 35; m.ivs[3] = 31; m.stats[2] = 20;
 	s.party.push_back(m);
 	s.player = "MAY"; s.tid = 258; s.sid = 48879; s.playSeconds = 3725;
-	s.group = 0; s.num = 16; s.x = 5; s.y = 9; s.money = 3000; s.badges = 0b101;
+	s.group = 0; s.num = 16; s.x = 5; s.y = 9; s.money = 3000; s.badges = 0b101; s.champion = true;
 	s.dexOwned = { 0x01 }; s.dexSeen = { 0x02 };
 	s.bag = true;
 	s.pockets[2].push_back({ 4, 10 });		// Poké Balls x10
@@ -47,7 +47,7 @@ int main()
 	CHECK(p.otId == 0x0102 && p.otSecret == 0xBEEF);
 	CHECK(p.ppUps[0] == 0 && p.ppUps[1] == 1 && p.ppUps[2] == 2 && p.ppUps[3] == 3);
 	CHECK(p.moves[0] == 1 && p.pp[0] == 35 && p.ivs[3] == 31 && p.stats[2] == 20);
-	CHECK(l->zone == 16 && l->mapX == 5 && l->mapY == 9 && l->money == 3000 && l->badges == 5);
+	CHECK(l->zone == 16 && l->mapX == 5 && l->mapY == 9 && l->money == 3000 && l->badges == 5 && l->champion);
 	CHECK(l->dexCaught.size() == 1 && l->dexSeen[0] == 0x03);	// (caught is seen)
 	CHECK(l->bag[nds::POCKET_BALLS].size() == 1 && l->bag[nds::POCKET_BALLS][0].item == 4 && l->bag[nds::POCKET_BALLS][0].count == 10);
 	CHECK(l->bag[nds::POCKET_ITEMS][0].item == 17);

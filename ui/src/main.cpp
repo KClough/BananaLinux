@@ -1049,7 +1049,8 @@ static bool launchPath(Host& lib, const std::string& want)
 	for (int s = 0; s < lib.shelfCount(); s++)
 		for (int i = 0; i < (int)lib.shelf(s).games.size(); i++)
 			if (lib.shelf(s).games[i].path == want && !lib.shelf(s).favorites) { lib.openLibrary(lib.reveal(s)); lib.launch(i); return true; }	// (a system inside a group's tile: the group's row)
-	return false;
+	// (a system Shown systems keeps off the row: Open RetroArch with RetroArch hidden)
+	return lib.launchOffRow(want);
 }
 
 // a game's title in the library by its path (its file's name, without the extension, when it isn't there)
@@ -2214,6 +2215,7 @@ static int runHeadless(const Options& o, Host& lib, const std::string& variant, 
 				unlink((testRun + "/resume-once").c_str());	// (its launcher's to remove)
 				gamePlays();
 			}
+			if (lib.dropOffRow()) logf("launch: the off-row shelf gone");	// (launchOffRow's: this start's only)
 		}
 		else if (gate.active())
 		{
@@ -2674,6 +2676,7 @@ struct BottomIdle
 	bool owned = false;			// banana-ui is managing the bottom (the marker is written, the timer armed)
 	bool dimmed = false;
 	double last = 0;
+	WakeTouch wake;				// the touch that brought it back: not the page's
 
 	static int readInt(const std::string& p)
 	{
@@ -2720,10 +2723,14 @@ struct BottomIdle
 		return level;
 	}
 	// a touch on the panel, an achievement shown on it: the timer restarts, and a dimmed bottom comes back at once
-	void activity(double now)
+	// (true: it was dimmed)
+	bool activity(double now)
 	{
 		last = now;
-		if (dimmed) { write(want()); dimmed = false; }
+		if (!dimmed) return false;
+		write(want());
+		dimmed = false;
+		return true;
 	}
 	// bananad changed the brightness (F + volume writes every backlight): adopt the level it just set, so the next
 	// restore cannot put an older one back
@@ -3634,6 +3641,7 @@ int main(int argc, char** argv)
 						if (ev.screen != panelScreen) return;	// touch only on the panel
 						if (ev.type == InputEvent::TOUCH_MOVE)	// (the GBA companion's pages scroll by drag)
 						{
+							if (bottomIdle.wake.take(ev.type, false)) return;
 							std::lock_guard<std::mutex> l(worker.uiLock);
 							settingsView.gameTouchMove(ev.x, ev.y);
 							want = true;
@@ -3643,7 +3651,7 @@ int main(int argc, char** argv)
 						// a touch on the panel brings a dimmed bottom back (BottomIdle); the game's buttons don't: the
 						// panel dims beside a game being played (a QA tester: "goes back with button input, which
 						// defeats the point")
-						bottomIdle.activity(nowMs());
+						if (bottomIdle.wake.take(ev.type, bottomIdle.activity(nowMs()))) return;
 						Settings::GameAction a;
 						{
 							std::lock_guard<std::mutex> l(worker.uiLock);
@@ -3671,6 +3679,7 @@ int main(int argc, char** argv)
 		{
 			std::lock_guard<std::mutex> l(worker.uiLock);
 			bsNotice.showPlaytime("up", 0, nowMs());
+			lib.dropOffRow();	// (launchOffRow's shelf: this start's only)
 			ui->setLibrary(lib.currentShelf(), game);	// (back from the ready screen's "Starting...": no game comes)
 			sound.play("notify");
 			dirty = true;
@@ -4193,8 +4202,10 @@ int main(int argc, char** argv)
 			std::ifstream(PROGRESS) >> achA >> achB;
 			recordPlay(lib, o.data, game, secs, achA, achB);	// (a start that failed straight away isn't a play)
 		}
+		// (launchOffRow's shelf: this start's only; the menu as it was, where the Settings were opened)
+		const bool offRow = lib.dropOffRow();
 		ui->dataChanged();
-		backFromGame(lib, *ui, game);
+		if (!offRow) backFromGame(lib, *ui, game);
 		if (disp.isOpen()) irisFromGame(disp, be, *ui);
 		if (!forceStorm && stormIrqs >= 0 && disp.isOpen())
 		{
@@ -4383,7 +4394,7 @@ int main(int argc, char** argv)
 		{
 			g = gateGame;
 			gateGame = -1;
-			if (gate.backed()) { dirty = true; continue; }
+			if (gate.backed()) { lib.dropOffRow(); dirty = true; continue; }
 			runGame(g);
 			continue;
 		}

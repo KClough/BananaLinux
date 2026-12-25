@@ -66,6 +66,7 @@ test: ui
 	ui/tests/run.sh
 	@sh store/apps/randomizer/tests/run.sh
 	@if [ -x ui/banana-bshare ]; then sh ui/tests/bshare-test.sh; fi
+	@sh system/tests/wifi-busy-test.sh
 	@if [ -x ui/banana-fetch ]; then sh ui/tests/fetch-test.sh; fi
 	sh store/apps/activity/tests/sync-test.sh
 	@python3 -I store/check-catalog.py

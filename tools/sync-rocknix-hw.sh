@@ -78,6 +78,8 @@ cp $R/$D/patches/u-boot-Specific/*.patch "$B/uboot-patches/" 2>/dev/null ||
 
 git -C "$W" clone -q https://github.com/hackbar/rocknix-joypad j
 git -C "$W/j" checkout -q $JOYPAD_COMMIT
+# this writes over Banana's own changes to the driver: git diff after it, and keep rumble_play_effect without the
+# mutex (it runs in atomic context, #471)
 cp "$W/j/rocknix-singleadc-joypad.c" "$W/j/rocknix-joypad.h" "$B/kernel/"
 
 rm -rf "$B/rkbin"; mkdir -p "$B/rkbin"

@@ -1,0 +1,81 @@
+From d3246719efb23f203df14d2ae0bf4f1f197f1b58 Mon Sep 17 00:00:00 2001
+From: DarklamaR <darkazarak@gmail.com>
+Date: Sun, 20 Dec 2026 06:58:45 +0200
+Subject: [PATCH] BananaDS: centre texcoord sampling at render.scale=1 to 4
+
+Gengis runs the hi-res span machinery at every scale (recip_u
+interpolation, (s << 15) >> 16 >> 3 in the kernels). That double
+truncation leaves samples low in their texel: at 1x every pixel sits
+on a texel boundary, so +-1 texel errors skip/repeat texels (on
+Strange Journey's dialogue text quads 43 of 187 texels were never
+sampled and glyphs came out shredded); at 2x-4x the same bias jitters
+glyph stroke widths.
+
+gx_polygon now offsets each textured span's st by half an output
+pixel in texel steps (|du|/(2C), |dv|/(2C) in 12.4: 8, 4, 2, 2 for a
+1texel/pixel span at 1x-4x, near 0 for magnified spans), always
+upward in texcoord value, at every scale compiled from gx.c (gx, gx2,
+gx3, gx4 and their sub-bin variants), so all kernel paths (asm, NEON,
+scalar line_px, deferred) centre their samples. A fixed half texel
+in the step's direction (the first version of this fix) overshot at
+2x and pushed mirrored quads into the texel before their range and
+magnified spans by several pixels: a grey block at the dialogue
+box's right border and name plate, gone with this form.
+
+Tested on aarch64 under QEMU with a headless BananaDS build against
+the melonDS soft renderer (nearest-upscaled) on Strange Journey (JP)
+news dialogue, glyph pixels in the text band: 1x 179 missing/169
+extra -> 0/0; 2x 438/422 -> 0/0; 3x 657/633 -> 0/0; 4x 864/836 ->
+0/0 (frame 4000). Pixels the unfixed build had right and this one
+has wrong against the soft renderer: 141 scattered pixels at 1x,
+2x and 4x, 0 at 3x, and none at the dialogue box's right edge or
+name plate.
+---
+ bananads/gengis/gx.c | 31 +++++++++++++++++++++++++++++++
+ 1 file changed, 31 insertions(+)
+
+diff --git a/bananads/gengis/gx.c b/bananads/gengis/gx.c
+index 31d9a12..1f9b2d7 100644
+--- a/bananads/gengis/gx.c
++++ b/bananads/gengis/gx.c
+@@ -287,6 +287,37 @@ static void gx_polygon(gx_t *H, const gx_poly *p, unsigned bin_top, unsigned bin
+     if (trim & 1 && line0 == 0) { sp += 4; line0 = 1; nl--; }
+     if (trim & 2 && line0 + (unsigned)nl == GX_CL) nl--;
+     if (nl <= 0) return;
++    if (flags & 2) {
++        /* Centre each pixel's texcoord sample by half an output pixel in texel steps (|du|/(2C) and
++         * |dv|/(2C) in 12.4: 8 for a 1texel/pixel span at 1x, 4 at 2x, 2 at 3x and 4x; near 0 for magnified
++         * spans, where half a texel is several pixels), always upward in texcoord value. The hi-res span
++         * machinery (recip_u interpolation, (s << 15) >> 16 >> 3 in the kernels) truncates at every step (the
++         * walker's edge interpolation, the st parameter, the kernels' shifts), and every truncation lowers
++         * the texcoord value, whatever the step's direction: at 1x a texel is one pixel wide and every sample
++         * is on a texel boundary, so the lost epsilon drops samples into the previous texel (measured: 43 of
++         * 187 texels never sampled on a text line, glyphs shredded); at 2x-4x the same bias jitters glyph
++         * stroke widths instead (measured on Strange Journey's dialogue quads: hundreds of glyph pixels
++         * differing from the soft renderer at each scale, 0 with this offset at 1x, 2x, 3x and 4x). The
++         * offset must not follow the step's sign (with a negative step the truncations already leave samples
++         * just inside the right texel, and following the sign pushed mirrored quads into the texel before
++         * their range) nor be a fixed half texel (on magnified spans that is several pixels, shifting the
++         * background seen through translucent quads: a grey block at the dialogue box's right edge).
++         * DraStic's native interpolation has no such step. */
++        for (int l = 0; l < nl; l++) {
++            uint32_t *st = (uint32_t *)(sp + 4 * GX_SPS + 4 * l);
++            const uint32_t dst = *(const uint32_t *)(sp + 5 * GX_SPS + 4 * l);
++            const unsigned C = *(const uint16_t *)(sp + 9 * GX_SPS + 4 * l);
++            if (!C) continue;
++            /* half an output pixel in texel steps: |du|/(2C) in 12.4 (8 for a 1texel/pixel span at 1x, 4 at
++             * 2x, 2 at 3x and 4x; near 0 for magnified spans, where half a texel is several pixels) */
++            const int du = (int16_t)(uint16_t)dst, dv = (int16_t)(uint16_t)(dst >> 16);
++            const int offs = (du < 0 ? -du : du) / (2 * (int)C);
++            const int offt = (dv < 0 ? -dv : dv) / (2 * (int)C);
++            uint16_t s = (uint16_t)*st, t = (uint16_t)(*st >> 16);
++            s = (uint16_t)(s + offs); t = (uint16_t)(t + offt);
++            *st = (uint32_t)s | (uint32_t)t << 16;
++        }
++    }
+     uint8_t *rec = (uint8_t *)p->rec;
+     if (gx_stats) {             /* render.gengis_stats: the span pixels rasterized (the counts: array 9's low halves) */
+         const uint16_t *cnt = (const uint16_t *)(sp + 9 * GX_SPS);
+-- 
+2.56.1
+

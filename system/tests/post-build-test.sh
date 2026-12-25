@@ -21,7 +21,8 @@ target() {
 echo "post-build: the build id, when the build names itself"
 R=$T/root
 target root
-BANANA_BUILD_ID=0.6.0.1-candidate-test sh buildroot/board/rgds/post-build.sh "$R" rgds
+SOURCE_DATE_EPOCH=1765000000 BANANA_BUILD_ID=0.6.0.1-candidate-test sh buildroot/board/rgds/post-build.sh "$R" rgds
+check "$(cat "$R/etc/banana/built")" "1765000000" "the clock floor honors the reproducible build time"
 check "$(cat "$R/etc/banana/build" 2>/dev/null)" "0.6.0.1-candidate-test" "/etc/banana/build holds the build id"
 # (2>/dev/null first: a shell that cannot open the file says so on its own stderr, before the later redirect applies)
 check "$(wc -l 2>/dev/null < "$R/etc/banana/build" | tr -d ' ')" 1 "as one line"

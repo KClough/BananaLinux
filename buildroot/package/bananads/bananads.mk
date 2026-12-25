@@ -22,13 +22,16 @@ BANANADS_SUPPORTS_IN_SOURCE_BUILD = NO
 BANANADS_DEPENDENCIES = libdrm alsa-lib zlib host-pkgconf
 
 BANANADS_MELONDS_VERSION = 906e9ebb27da8c6a715cd7abab4abfe8a8d29427
-BANANADS_EXTRA_DOWNLOADS = https://github.com/melonDS-emu/melonDS/archive/$(BANANADS_MELONDS_VERSION).tar.gz
+BANANADS_EXTRA_DOWNLOADS = https://api.github.com/repos/melonDS-emu/melonDS/tarball/$(BANANADS_MELONDS_VERSION)
 
 # melonDS beside BananaDS's sources, then BananaDS's patches to it, in order
+# (the API tarball URL saves as the bare commit hash; the archive URL as <hash>.tar.gz; both are gzip,
+# and suitable-extractor cannot see the shell variable, so gzip is named directly)
 define BANANADS_MELONDS_EXTRACT
 	mkdir -p $(@D)/melonds
-	$(call suitable-extractor,$(BANANADS_MELONDS_VERSION).tar.gz) \
-		$(BANANADS_DL_DIR)/$(BANANADS_MELONDS_VERSION).tar.gz | \
+	f=$(BANANADS_DL_DIR)/$(BANANADS_MELONDS_VERSION).tar.gz; \
+	[ -f "$$f" ] || f=$(BANANADS_DL_DIR)/$(BANANADS_MELONDS_VERSION); \
+	gzip -d -c "$$f" | \
 		$(TAR) --strip-components=1 -C $(@D)/melonds $(TAR_OPTIONS) -
 endef
 BANANADS_POST_EXTRACT_HOOKS += BANANADS_MELONDS_EXTRACT

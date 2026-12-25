@@ -195,6 +195,23 @@ static void testGuide()
 		Live r; r.valid = true; r.trainersBeaten.assign(16, 0); r.trainersBeaten[70 >> 3] |= 1 << (70 & 7);
 		CHECK(nextMilestone(h, r) == nullptr);			// (the gym's leader beaten: before the badge is read too)
 	}
+	// the Champion by the game-clear flag (#505): the save's trainer flags for that fight are cleared again, and the
+	// optional fights after it are no sign of it; the story before it is done with it
+	{
+		GuideData h;
+		Milestone e0; e0.id = "e4"; e0.doneWhen = "later"; e0.trainerIds = { 413 };
+		Milestone c1; c1.id = "champion"; c1.doneWhen = "champion"; c1.trainerIds = { 438 };
+		Milestone p2; p2.id = "postgame"; p2.doneWhen = "none";
+		h.milestones = { e0, c1, p2 };
+		Live q; q.valid = true;
+		CHECK(nextMilestone(h, q) == &h.milestones[0]);
+		q.trainersBeaten.assign(100, 0); q.trainersBeaten[413 >> 3] |= 1 << (413 & 7);
+		CHECK(nextMilestone(h, q) == &h.milestones[1]);
+		q.champion = true;
+		CHECK(nextMilestone(h, q) == &h.milestones[2]);
+		q.trainersBeaten.clear();
+		CHECK(nextMilestone(h, q) == &h.milestones[2]);
+	}
 	CHECK(tmNumber(Gen::IV, 328) == 1 && tmNumber(Gen::IV, 420) == 93 && tmNumber(Gen::V, 618) == 93 && tmNumber(Gen::V, 420) == 96);
 	CHECK(tmNumber(Gen::IV, 4) == 0);
 }

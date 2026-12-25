@@ -282,6 +282,8 @@ namespace banana::nds
 		known = true;
 		if (!w.compare(0, 6, "badge:")) { const int n = atoi(w.c_str() + 6); return n >= 1 && n <= 16 && (l.badges >> (n - 1)) & 1; }
 		if (!w.compare(0, 5, "flag:")) return flagSet(l, atoi(w.c_str() + 5));
+		// the League beaten: the Champion's trainer flag can't say it (FireRed's Hall of Fame script clears it again)
+		if (w == "champion") return l.champion;
 		if (w == "party")	// the starter: a Pokémon (not an egg) in the party
 		{
 			for (auto& m : l.party) if (m.species && !m.egg) return true;

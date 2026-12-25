@@ -185,6 +185,7 @@ namespace banana::nds
 		uint16_t zone = 0, mapX = 0, mapY = 0;	// where the player is
 		uint32_t money = 0, playSeconds = 0;
 		uint16_t badges = 0;					// bits
+		bool champion = false;					// the League beaten: the game's own "game clear" flag (the GBA games)
 		std::vector<uint8_t> dexSeen, dexCaught;	// bit sets by national number
 		std::map<uint8_t, std::vector<BagItem>> bag;	// pocket -> items
 		std::vector<Roamer> roamers;

@@ -58,6 +58,16 @@ banana-perf performance
 # the loopback up (127.0.0.1): nothing brought it up, so a program that talks to itself on localhost (a port, a tool,
 # a helper's local server) couldn't even bind there
 ip link set lo up 2>/dev/null
+# the clock never earlier than the system's build: a clock chip that lost its time (the battery fully drained) starts
+# from years before, and the saves and logs written until Wi-Fi sets it got those dates (rcK saves it to the chip)
+clock_floor() {   # <the build's time file>
+    local b
+    b=$(cat "$1" 2>/dev/null) || return 0
+    case $b in ''|*[!0-9]*) return 0;; esac
+    [ "$(date +%s)" -lt "$b" ] && date -s "@$b" >/dev/null 2>&1
+    return 0
+}
+clock_floor /etc/banana/built
 hostname banana	# (before syslogd: it takes the name once, and the kernel's default is ROCKNIX's unfilled @DEVICENAME@)
 syslogd -O /run/banana/messages -s 256 -b 1
 
@@ -142,7 +152,7 @@ mark "rcS: bananad ready"
 
 # not needed for the menu's first frame
 (
-    hwclock -s 2>/dev/null
+    hwclock -s 2>/dev/null; clock_floor /etc/banana/built
     # the GPU (SuperDrastic's shaders, RetroArch's GLES) and the Wi-Fi: modules, and with no udev nothing loads a
     # module by itself (bananad loads USB devices' drivers as they come)
     modprobe -a panfrost rtw88_8821cs 2>/dev/null

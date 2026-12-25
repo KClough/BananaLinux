@@ -10,6 +10,8 @@ mkdir -p "$T/data" "$T/run" "$T/boot"
 # the version the settings screen's About shows, and the board (an update package must be for the same one)
 cp "$(dirname "$0")/../../../VERSION" "$T/etc/banana/version"
 echo "${2:-rgds}" > "$T/etc/banana/board"
+# when it was built: the clock never starts earlier (rcS: a clock chip that lost its time)
+printf '%s\n' "${SOURCE_DATE_EPOCH:-$(date -u +%s)}" > "$T/etc/banana/built"
 # which build this is, for a build that names itself (tools/fullsend/build-fw.sh refuses to build a worktree that
 # cannot record it, rather than shipping an image whose origin nobody can tell)
 if [ -n "${BANANA_BUILD_ID:-}" ]; then

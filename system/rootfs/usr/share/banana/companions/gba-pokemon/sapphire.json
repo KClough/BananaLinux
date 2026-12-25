@@ -934,7 +934,7 @@
     "class": "CHAMPION",
     "ace_level": 58
    },
-   "done_when": "later",
+   "done_when": "champion",
    "opens": [],
    "tips": "Steel and Rock: Skarmory 57, Claydol 55, Aggron, Cradily, Armaldo 56, Metagross 58. Ground and Water moves hit most; Fire for Skarmory and Metagross, Ice for Claydol.",
    "quality": "reference-only",

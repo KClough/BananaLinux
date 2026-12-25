@@ -286,6 +286,7 @@ still lack a game id), the loader `ui/src/nds/guide.{h,cpp}` into `GuideData` (`
   highest level on the foe's side (a legendary's own level; a recommended level for story steps, which may leave it out); `theme` a type (gyms, Elite Four); `foe` how the trainer is found in the ROM (name + class
   text, `ace_level` picks the right team when several share the name) or `trainer_ids` when known (name/class are the ROM's text: a player-named rival is stored as a placeholder, "Cedric" in Gen IV and "Rival" in Black 2/White 2; `foe` may be a list: a fight with several possible opponents, e.g. the starter-dependent first gym; all their ids are kept); `done_when` is `badge:N`
   (the Nth badge bit, 1-8, 1-16 in HeartGold/SoulSilver with Johto first), `flag:N` (a story flag, when the RAM reader has it),
+  `champion` (the League beaten, by the game's own game-clear flag: the GBA games only),
   `later` (done once any later milestone is) or `none`; `opens` lists the places that become reachable while it is the goal
   (the loader adds them up, so a milestone's `reachableZones` is everything opened up to and including it); `tips` is the preparation.
 - **steps** (tips tied to a `stage` milestone and `places`), **secrets** (`kind` hidden-item / gift / event / trade / tip /

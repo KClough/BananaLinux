@@ -116,6 +116,13 @@ set_cfg() {
     printf '%s = "%s"\n' "$1" "$2" >> $CFG
     sync    # (a power cut must not leave the card's config half written)
 }
+# The panel and menu keys a retroarch.cfg made before this run can lack, from Banana's file (#593). A 22-line
+# retroarch.cfg that some other program wrote had no video_monitor_index. The launcher went on with the top panel
+# (2), one_panel_dark turned off the bottom panel's backlight, and RetroArch's own default doesn't name the top panel.
+# Both screens stayed black until Reset RetroArch. A key the card already has keeps the user's value.
+for k in video_context_driver video_monitor_index video_fullscreen menu_driver; do
+    grep -q "^$k = " $CFG || set_cfg $k "$(sed -n "s/^$k = \"\(.*\)\"$/\1/p" /etc/banana/retroarch.cfg | tail -n 1)"
+done
 # joypad_dir <board> <system>: the udev autoconfig folder for this run. The original RG DS's pad has a real right
 # stick (the profile binds ABS_RX/RY); the Plus's empty right axes are left unbound by the copy without input_r_*
 # lines. N64 gets that copy on both boards: its C buttons are R2 + A/B/X/Y, and mupen64plus-next would read a right

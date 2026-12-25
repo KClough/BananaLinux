@@ -38,7 +38,7 @@ Numberjerry = UX/UI Lead
 [Thanks]
 jesussaves-ai = BananaLinux Flasher; the PS1 game panel, game panel idle dimming, microphone routing, Reset rows
 casualducko = Zero-copy panel patch for LÖVE apps on both panels (eReaderDS)
-swouapiy = The shutdown animation
+swouapiy = Bshare (files to and from phones and computers with LocalSend); the shutdown animation
 PokeDaisy / Lidor Itzhari = Pokémon companion (inspired by PokeDaisy, lidor30)
 TakWolf = Fusion Pixel Font (缝合像素字体): the Chinese characters
 ROCKNIX = Kernel support, device trees and drivers for the RG DS
