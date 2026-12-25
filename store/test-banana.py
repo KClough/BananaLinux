@@ -617,7 +617,7 @@ print("RESULT installed " + ver)
         # only pokedaisy/ installed, started by the system's run-pokedaisy (its PokeDaisy.sh needs PortMaster); its saves
         # and games in /data/apps/pokedaisy are never touched. The pinned URL points at a file here for the test.
         with open(root + "/etc/banana/version", "w") as f:
-            f.write("0.5.4.1\n")
+            f.write("0.7.0\n")
         os.makedirs(root + "/data/apps/pokedaisy/saves")
         with open(root + "/data/apps/pokedaisy/saves/game.sav", "w") as f:
             f.write("a save\n")
@@ -638,6 +638,12 @@ print("RESULT installed " + ver)
         with open(os.path.join(share, "catalog.json"), "w") as f:
             json.dump(cat, f)
         run("refresh")
+        # before 0.8.0 run-pokedaisy turns the bottom panel off, and PokeDaisy has a DS game's touch screen there
+        check(row("pokedaisy")[7:8] == ["needs-0.8.0"], "list: PokeDaisy needs 0.8.0 on 0.7.0: %s" % row("pokedaisy")[5:8])
+        o = run("install", "pokedaisy")
+        check("FAIL Needs BananaOS 0.8.0" in o, "BananaOS 0.7.0 refuses PokeDaisy: " + o.strip().splitlines()[-1])
+        with open(root + "/etc/banana/version", "w") as f:
+            f.write("0.8.0\n")
         check(row("pokedaisy")[7:8] == ["install"], "list: PokeDaisy to install: %s" % row("pokedaisy")[5:8])
         o = run("install", "pokedaisy")
         check("FAIL Needs a newer BananaOS" in o, "a system without run-pokedaisy refuses PokeDaisy: " + o.strip().splitlines()[-1])
