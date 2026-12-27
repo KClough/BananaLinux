@@ -973,7 +973,7 @@
           "{dest}"
         ],
         "version_file": "VERSION",
-        "version_match": "([0-9]+[.][0-9]+[.][0-9]+)"
+        "version_match": "([0-9]+(?:[.][0-9]+)*)"
       },
       "menu": {
         "system": "bananaair",
@@ -1028,7 +1028,7 @@
           "bin/menutrim"
         ],
         "version_file": "VERSION",
-        "version_match": "([0-9]+[.][0-9]+[.][0-9]+)"
+        "version_match": "([0-9]+(?:[.][0-9]+)*)"
       },
       "menu": {
         "system": "twinana",
@@ -1081,7 +1081,7 @@
           "langpick.py"
         ],
         "version_file": "VERSION",
-        "version_match": "([0-9]+[.][0-9]+[.][0-9]+)"
+        "version_match": "([0-9]+(?:[.][0-9]+)*)"
       },
       "menu": {
         "system": "easyrpg",
@@ -1133,7 +1133,7 @@
           "merge-systems.py"
         ],
         "version_file": "VERSION",
-        "version_match": "([0-9]+[.][0-9]+[.][0-9]+)",
+        "version_match": "([0-9]+(?:[.][0-9]+)*)",
         "post_install": "install.sh",
         "pre_remove": "uninstall.sh"
       },
@@ -1290,7 +1290,7 @@
           "bin/dbclient"
         ],
         "version_file": "VERSION",
-        "version_match": "([0-9]+[.][0-9]+[.][0-9]+)"
+        "version_match": "([0-9]+(?:[.][0-9]+)*)"
       },
       "menu": {
         "system": "rgdsssh",
@@ -1341,7 +1341,7 @@
           "moon"
         ],
         "version_file": "VERSION",
-        "version_match": "([0-9]+[.][0-9]+[.][0-9]+)"
+        "version_match": "([0-9]+(?:[.][0-9]+)*)"
       },
       "menu": {
         "system": "rgdsmoon",
@@ -1391,7 +1391,7 @@
           "touge"
         ],
         "version_file": "VERSION",
-        "version_match": "([0-9]+[.][0-9]+[.][0-9]+)"
+        "version_match": "([0-9]+(?:[.][0-9]+)*)"
       },
       "menu": {
         "system": "tougepocket",
@@ -1443,7 +1443,7 @@
           "bananachat"
         ],
         "version_file": "VERSION",
-        "version_match": "([0-9]+\\.[0-9]+\\.[0-9]+)"
+        "version_match": "([0-9]+(?:[.][0-9]+)*)"
       },
       "menu": {
         "system": "bananachat",
