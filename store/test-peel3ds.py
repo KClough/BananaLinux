@@ -28,7 +28,7 @@ import urllib.request
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = "ievy3/Peel-3DS"
+REPO = "ievy3/Peel"
 
 
 def latest_release(t):
